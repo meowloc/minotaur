@@ -1,15 +1,13 @@
 # Онлайн-игра: разбор текущей реализации
 
-Это руководство описывает сетевой протокол и сервер онлайн-игры:
+Это руководство описывает сетевой протокол, сервер и подключение клиента:
 формат пакетов, подтверждения и повторы, регистрацию игроков и работу
 с лобби и чатом. Оно предназначено для разработчика и подготовки к защите проекта.
 
-Руководство описывает код из `feature/online-server`. Ветка
-`feature/make-readme` хранит документацию и пока не содержит эту
-реализацию. Для запуска сервера и его игровых тестов нужны также
+Сервер находится в `feature/online-client-server`, класс `Client` — в
+`feature/online-client`. Для запуска сервера и сетевых тестов также нужны
 `GameState`, `step`, `MovementError` и классы монстров из `dev`.
-Команды ниже рассчитаны на версию проекта с обеими частями. Клиентская часть пока не реализована:
-`minotaur/online/client.py` пуст. Протокол и сервер от неё не зависят.
+Пример ниже рассчитан на сборку с этими модулями.
 
 ## Какие файлы за что отвечают
 
@@ -18,7 +16,7 @@
 | `minotaur/online/protocol.py` | `encode_packet` и `read_packet` кодируют и проверяют один пакет; `Protocol` отправляет запросы, подтверждает входящие, повторяет запросы по таймауту и распознаёт дубли. |
 | `minotaur/online/server.py` | `Session` хранит состояние соединения; `GameServer` регистрирует игроков, обслуживает отключения, команды лобби и чата, рассылает обновления. |
 | `main_server.py` | Запускает `GameServer` на выбранном порту через сервер `pwntools`. |
-| `minotaur/online/client.py` | Место для клиентской части. Сейчас файл пуст. |
+| `minotaur/online/client.py` | `Client(player)` открывает соединение, регистрирует игрока и завершает сеанс. |
 | `minotaur/constants.py` | `PLAYER_ID_LENGTH = 6` задаёт длину ID игрока. |
 | `tests/test_online_protocol.py` | Проверки пакетов, подтверждений, повторов и дублей. |
 | `tests/test_online_server.py` | Шесть прямых проверок регистрации, обработчика команд и лобби с успешными и ошибочными случаями. |
@@ -400,35 +398,33 @@ python main_server.py --port 1234
 
 ## Как проверить вручную
 
-Клиентской части пока нет, поэтому для проверки можно отправить пакеты
-через `pwntools`:
+Запустите `python main_server.py --port 1234`. Во втором терминале откройте
+Python из корня проекта и выполните:
 
 ```python
-import hashlib
+from minotaur.custom_types import Cell, Player
+from minotaur.online.client import Client
 
-from pwn import remote
-
-from minotaur.online.protocol import encode_packet, read_packet
-
-nick = "Max"
-player_id = hashlib.md5(nick.encode("utf-8")).hexdigest()[:6]
-tube = remote("127.0.0.1", 1234)
-
-hello = dict(num=1, type="req", topic="system", cmdid="hello",
-             id=player_id, data={"nick": nick})
-tube.sendline(encode_packet(hello))
-print(read_packet(tube, 2))
-
-bye = dict(num=2, type="req", topic="system", cmdid="disconnect",
-           id=player_id, data={})
-tube.sendline(encode_packet(bye))
-print(read_packet(tube, 2))
-tube.close()
+player = Player(pos=Cell(0, 0), nick="Max")
+client = Client(player)
+reply = client.connect("127.0.0.1", 1234)
+if reply["ok"]:
+    print(client.player_id, player.is_connected)
+    print(client.disconnect())
+else:
+    print(reply["error_code"], reply["error"])
 ```
 
-Сервер ответит на `hello` и `disconnect` пакетами `resp`. Для полноценной
-игры с лобби и обновлениями нужен цикл чтения, который подтверждает
-входящие `lobby.update`. Готовый клиент появится в `client.py`.
+Без аргументов `connect()` использует адрес `46.23.98.58` и порт `1234`.
+Клиент вычисляет ID по нику, отправляет `system.hello` и устанавливает
+`player.is_connected` после успешного ответа. Если ник уже занят, сервер
+вернёт `PlayerAlreadyConnected`. Клиент закроет это соединение, и позднее
+можно повторить `connect()` на том же объекте. При ошибке TCP-подключения
+вызов завершится исключением. Метод `disconnect()` ждёт ответ сервера,
+закрывает соединение и сбрасывает `player.is_connected`.
+
+В `tests/test_online_client.py` эти сценарии проверяются на локальном
+TCP-сервере с двумя клиентами.
 
 ## Чат
 
@@ -596,7 +592,7 @@ tube.close()
 
 При закрытии связи возникает `EOFError` или `OSError`.
 После исчерпания попыток получить ACK протокол закрывает соединение
-с `TimeoutError`. Неожиданные ошибки кода сервер печатает в stdout
+с `TimeoutError`. При неожиданной ошибке сервер выводит трассировку в stderr
 и завершает соответствующий сеанс. Вывод можно перенаправить при запуске.
 
 Тесты протокола проверяют запросы, ответы, проверку пакетов и повторную
@@ -631,10 +627,10 @@ python -m flake8 main.py main_server.py minotaur tests
 | --- | --- | --- |
 | `system` | `hello`, `disconnect`, уведомление `error`. | `ping` отдельно не реализован: доступность проверяется подключением. |
 | `chat` | `send`, `recv`, `history`, изоляция лобби, системные сообщения. | Подключить чат к интерфейсу клиента. |
-| `lobby` | `list`, `create`, `join`, `leave`, `update`, `configure`, `ready`, `unready`, цепочка `start`. | Подключение будущего клиента к готовым обработчикам. |
+| `lobby` | `list`, `create`, `join`, `leave`, `update`, `configure`, `ready`, `unready`, цепочка `start`. | Подключить команды лобби и приём обновлений в клиенте. |
 | `game` | `move`, `skip`, `update`, `sync`, замена игрока, семь уровней и итоговые очки в лобби. | Проверить всю партию с двумя сетевыми клиентами. |
 
-Клиентская часть и подключение к игровому интерфейсу ещё предстоят.
+Клиент выполняет вход и выход. Дальше предстоит подключить к нему лобби, чат, игровые команды и интерфейс.
 Запрос генерации хозяину уже есть, но готового клиентского обработчика,
 который вызывает генератор и отправляет карту, пока нет. Наблюдателей нет.
 Сохранение и продолжение партии из файла по актуальному ТЗ предусмотрены
