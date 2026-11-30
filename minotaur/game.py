@@ -17,7 +17,7 @@ class GameState:
         level: Текущий уровень с лабиринтом и игроками.
         level_num: Номер текущего уровня.
         rng: Генератор случайных чисел для поведения монстров.
-        state: Состояние игры: Round/Win/Lose/GameCompleted.
+        state: Состояние игры: Round/Win/Lose/gameCompleted.
         explored: Множество исследованных клеток лабиринта.
         players_old_pos: Исходные позиции игроков текущего раунда.
         turn: Количество выполненных игровых ходов.
@@ -233,7 +233,8 @@ def win(game: GameState) -> None:
     Args:
         game: Текущее состояние игры.
     """
-    game.state = "Win" if game.level_num < 7 else "GameCompleted"
+    game.state = "Win" if game.level_num < constants.MAX_LEVEL \
+        else "gameCompleted"
     player_score(game)
 
 

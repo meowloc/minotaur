@@ -271,7 +271,8 @@ def test_win(move_check):
 def test_win_final_lvl(move_check):
     """Победа на последнем уровне."""
     player_id, level = move_check
-    game = GameState(level=level, level_num=7, rng=random.Random(0), turn=5)
+    game = GameState(level=level, level_num=constants.MAX_LEVEL,
+                     rng=random.Random(0), turn=5)
     level.players[player_id].score_from_bonuses = 20
 
     win(game)
@@ -279,7 +280,7 @@ def test_win_final_lvl(move_check):
     expected = (level.players[player_id].score_from_bonuses
                 + constants.SCORE_PER_LEVEL
                 + max(0, constants.SCORE_SPEED_BASE - game.turn))
-    assert game.state == "GameCompleted"
+    assert game.state == "gameCompleted"
     assert game.score == expected
     assert level.players[player_id].score == expected
 
