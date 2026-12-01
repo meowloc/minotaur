@@ -1,6 +1,7 @@
 """Подключение и выход через локальный TCP-сервер."""
 
 from threading import Thread
+from time import monotonic, sleep
 
 from pwn import listen
 
@@ -47,3 +48,36 @@ def test_hello_refused():
     assert first.disconnect()["ok"]
     assert connect_player(server, second)["ok"]
     assert second.disconnect()["ok"]
+
+
+def test_join_updates_idle_host():
+    """Гость входит, и хозяин видит его в лобби без нового запроса."""
+    server = GameServer()
+    host = Client(Player(pos=Cell(0, 0), nick="Max"))
+    guest = Client(Player(pos=Cell(0, 0), nick="Mira"))
+    connect_player(server, host)
+    connect_player(server, guest)
+    try:
+        assert guest.list_lobbies()["lobbies"] == []
+        assert guest.join_lobby(42)["error_code"] == "LobbyNotFound"
+        assert guest.lobby is None
+        assert host.create_lobby()["ok"]
+        assert guest.list_lobbies()["lobbies"] == [host.lobby]
+        assert guest.join_lobby(host.lobby["lobby_id"])["ok"]
+        assert guest.player_id in guest.lobby["players"]
+
+        deadline = monotonic() + 4
+        while guest.player_id not in host.lobby["players"]:
+            assert monotonic() < deadline, "Хозяин не получил lobby.update"
+            sleep(0.02)
+        assert host.lobby == guest.lobby
+        guest.disconnect()
+        deadline = monotonic() + 4
+        while len(host.lobby["players"]) != 1:
+            assert monotonic() < deadline, "Хозяин не увидел выход игрока"
+            sleep(0.02)
+    finally:
+        if guest.player.is_connected:
+            guest.disconnect()
+        host.disconnect()
+    assert host.lobby is None and guest.lobby is None
