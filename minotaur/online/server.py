@@ -795,6 +795,11 @@ class GameServer:
                         response["num"])
                     self.game_response(session, lobby_id, start_id, update_id,
                                        response["data"])
+            # Дать клиенту прочитать ответ на disconnect и дослать свои ACK.
+            tube.shutdown("send")
+            with tube.countdown(protocol.timeout):
+                while tube.countdown_active() and tube.recv():
+                    pass
         except (EOFError, OSError):
             pass
         except Exception:

@@ -18,6 +18,7 @@ class Client:
         player_id: ID текущего соединения или None до подключения.
         protocol: Протокол текущего соединения или None.
         lobby: Последний снимок своего лобби или None до входа.
+        messages: История лобби по порядку, включая системные сообщения.
         _lock: Блокировка доступа к соединению при обмене с сервером.
     """
 
@@ -31,6 +32,7 @@ class Client:
         self.player_id = None
         self.protocol = None
         self.lobby = None
+        self.messages = []
         self._lock = Lock()
 
     def connect(self, host="46.23.98.58", port=1234):
@@ -88,11 +90,11 @@ class Client:
 
     def list_lobbies(self):
         """Вернуть ответ сервера со списком лобби в поле lobbies."""
-        return self._lobby_request("list", {})
+        return self._command("lobby", "list", {})
 
     def create_lobby(self):
         """Создать лобби и вернуть ответ со снимком или причиной отказа."""
-        return self._lobby_request("create", {})
+        return self._command("lobby", "create", {})
 
     def join_lobby(self, lobby_id):
         """Войти в выбранное лобби.
@@ -103,13 +105,53 @@ class Client:
         Returns:
             Ответ со снимком лобби либо причиной отказа.
         """
-        return self._lobby_request("join", {"lobby_id": lobby_id})
+        return self._command("lobby", "join", {"lobby_id": lobby_id})
 
-    def _lobby_request(self, cmd, data):
-        """Отправить команду лобби и сохранить полученный снимок.
+    def leave_lobby(self):
+        """Выйти из лобби и вернуть ответ сервера, сохранив соединение."""
+        return self._command("lobby", "leave", {})
+
+    def configure_lobby(self, **settings):
+        """Изменить настройки своего лобби с правами хозяина.
 
         Args:
-            cmd: Имя команды лобби.
+            **settings: Имя name и/или целый seed. Значение seed=None
+                возвращает случайную генерацию.
+
+        Returns:
+            Ответ сервера с ok или причиной отказа.
+        """
+        return self._command("lobby", "configure", settings)
+
+    def ready(self):
+        """Подтвердить готовность к старту и вернуть ответ сервера."""
+        return self._command("lobby", "ready", {})
+
+    def unready(self):
+        """Отменить готовность к старту и вернуть ответ сервера."""
+        return self._command("lobby", "unready", {})
+
+    def send_message(self, text):
+        """Отправить сообщение игрокам своего лобби, в том числе во время игры.
+
+        Args:
+            text: Текст сообщения.
+
+        Returns:
+            Ответ с message_id при успехе или причиной отказа.
+        """
+        return self._command("chat", "send", {"message": text})
+
+    def get_history(self):
+        """Обновить историю и вернуть ответ с messages или причиной отказа."""
+        return self._command("chat", "history", {})
+
+    def _command(self, topic, cmd, data):
+        """Отправить команду и применить полученные данные лобби или чата.
+
+        Args:
+            topic: Топик команды.
+            cmd: Имя команды.
             data: Данные команды.
 
         Returns:
@@ -119,12 +161,19 @@ class Client:
             if self.protocol is None:
                 raise RuntimeError("Клиент ещё не подключён.")
             try:
-                reply = self._request("lobby", cmd, data)
+                reply = self._request(topic, cmd, data)
             except (EOFError, OSError):
                 self._close()
                 raise
             if reply.get("ok") and "lobby" in reply:
                 self.lobby = reply["lobby"]
+                self.player.is_ready = self.lobby["ready"][self.player_id]
+            elif reply.get("ok") and cmd == "leave":
+                self.lobby = None
+                self.messages = []
+                self.player.is_ready = False
+            elif reply.get("ok") and cmd == "history":
+                self.messages = reply["messages"].copy()
             return reply
 
     def _listen(self, protocol):
@@ -180,7 +229,35 @@ class Client:
             if type(lobby) is not dict:
                 return cmd, {"ok": False, "error": "Нет снимка лобби.",
                              "error_code": "InvalidData"}
-            self.lobby = lobby
+            if self.lobby and lobby.get("lobby_id") == self.lobby["lobby_id"]:
+                ready = lobby.get("ready")
+                if type(ready) is not dict or self.player_id not in ready:
+                    return cmd, {"ok": False, "error": "Нет готовности.",
+                                 "error_code": "InvalidData"}
+                self.lobby = lobby
+                self.player.is_ready = ready[self.player_id]
+            return cmd, {"ok": True}
+        if packet["topic"] == "chat" and cmd in ("history", "recv"):
+            data = packet["data"]
+            if self.lobby and data.get("lobby_id") == self.lobby["lobby_id"]:
+                if cmd == "history":
+                    history = data.get("messages")
+                    if type(history) is not list:
+                        return cmd, {"ok": False, "error": "Нет истории чата.",
+                                     "error_code": "InvalidData"}
+                    if len(history) >= len(self.messages):
+                        self.messages = history.copy()
+                else:
+                    message = data.get("message")
+                    if (type(message) is not dict
+                            or type(message.get("message_id")) is not int):
+                        return cmd, {"ok": False, "error": "Нет сообщения.",
+                                     "error_code": "InvalidData"}
+                    last_id = 0
+                    if self.messages:
+                        last_id = self.messages[-1]["message_id"]
+                    if message["message_id"] > last_id:
+                        self.messages.append(message)
             return cmd, {"ok": True}
         if packet["topic"] == "system" and cmd == "error":
             return cmd, {"ok": True}
@@ -190,6 +267,8 @@ class Client:
     def _close(self):
         """Закрыть соединение и очистить состояние клиента и игрока."""
         self.lobby = None
+        self.messages = []
+        self.player.is_ready = False
         self.protocol.tube.close()
         self.protocol = None
         self.player_id = None

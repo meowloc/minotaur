@@ -48,6 +48,19 @@ def test_first_turn_in_corridor():
     assert server.game_command(first, "move", {"direction": "right"})["ok"]
 
 
+def test_chat_during_game():
+    """Ожидающий хода игрок может писать в чат начатой партии."""
+    server, first, second = started_game()
+    reply = server.chat_command(second, "send", {"message": "Твой ход"})
+    assert reply["ok"]
+    cmd, data = first.chat_updates[-1]
+    assert cmd == "recv"
+    assert data["message"]["message_id"] == reply["message_id"]
+    assert data["message"]["message"] == "Твой ход"
+    assert first.chat_updates[-1] == second.chat_updates[-1]
+    assert server.lobbies[1]["next_player_id"] == first.player_id
+
+
 def test_move_and_skip():
     """Два ACK открывают ход; монстры действуют только после полного круга."""
     server, first, second = started_game()

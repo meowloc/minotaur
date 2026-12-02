@@ -81,3 +81,81 @@ def test_join_updates_idle_host():
             guest.disconnect()
         host.disconnect()
     assert host.lobby is None and guest.lobby is None
+
+
+def wait_for_field(client, field, value):
+    """Дождаться обновления одного поля лобби от сервера."""
+    deadline = monotonic() + 4
+    while client.lobby[field] != value:
+        assert monotonic() < deadline, f"Не пришло обновление {field}"
+        sleep(0.02)
+
+
+def test_chat_history_and_delivery():
+    """Гость видит историю, а новое сообщение приходит обоим ровно раз."""
+    server = GameServer()
+    host = Client(Player(pos=Cell(0, 0), nick="Max"))
+    guest = Client(Player(pos=Cell(0, 0), nick="Mira"))
+    connect_player(server, host)
+    connect_player(server, guest)
+    try:
+        assert guest.send_message("Привет")["error_code"] == "NotInLobby"
+        lobby_id = host.create_lobby()["lobby"]["lobby_id"]
+        assert host.send_message("Жду")["message_id"] == 1
+        assert guest.join_lobby(lobby_id)["ok"]
+        assert guest.send_message("На месте")["message_id"] == 3
+        for client in (host, guest):
+            deadline = monotonic() + 4
+            while len(client.messages) < 3:
+                assert monotonic() < deadline, "Чат не обновился"
+                sleep(0.02)
+            assert [m["message"] for m in client.messages] == [
+                "Жду", "Игрок Mira вошёл в лобби.", "На месте"]
+            assert client.messages[1]["from"] is None
+            assert client.messages[2]["from"] == guest.player_id
+        assert guest.get_history()["messages"] == host.messages
+        assert guest.leave_lobby()["ok"]
+        assert guest.messages == []
+        assert guest.create_lobby()["ok"]
+        assert guest.get_history()["messages"] == []
+    finally:
+        guest.disconnect()
+        host.disconnect()
+
+
+def test_lobby_settings_and_ready():
+    """Настройки и готовность видны обоим; выход сохраняет соединение."""
+    server = GameServer()
+    host = Client(Player(pos=Cell(0, 0), nick="Max"))
+    guest = Client(Player(pos=Cell(0, 0), nick="Mira"))
+    connect_player(server, host)
+    connect_player(server, guest)
+    try:
+        assert guest.ready()["error_code"] == "NotInLobby"
+        lobby_id = host.create_lobby()["lobby"]["lobby_id"]
+        assert guest.join_lobby(lobby_id)["ok"]
+        reply = guest.configure_lobby(name="Maze")
+        assert reply["error_code"] == "HostRequired"
+        assert host.configure_lobby(name="Maze", seed=17)["ok"]
+        for client in (host, guest):
+            wait_for_field(client, "seed", 17)
+            assert client.lobby["name"] == "Maze"
+        assert host.configure_lobby(seed=None)["ok"]
+        wait_for_field(guest, "seed", None)
+        assert guest.lobby["name"] == "Maze"
+        assert host.ready()["ok"]
+        assert guest.ready()["ok"]
+        for client in (host, guest):
+            wait_for_field(client, "can_start", True)
+            assert client.player.is_ready
+        assert host.unready()["ok"]
+        for client in (host, guest):
+            wait_for_field(client, "can_start", False)
+        assert guest.leave_lobby()["ok"]
+        assert guest.lobby is None and not guest.player.is_ready
+        assert guest.player.is_connected and guest.join_lobby(lobby_id)["ok"]
+        assert guest.leave_lobby()["ok"]
+        wait_for_field(host, "players", {host.player_id: "Max"})
+    finally:
+        guest.disconnect()
+        host.disconnect()
