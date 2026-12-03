@@ -159,3 +159,33 @@ def test_lobby_settings_and_ready():
     finally:
         guest.disconnect()
         host.disconnect()
+
+
+def test_host_starts_game():
+    """Хозяин запускает готовую пару, оба получают одну карту и очередь."""
+    server = GameServer()
+    host = Client(Player(pos=Cell(0, 0), nick="Max"))
+    guest = Client(Player(pos=Cell(0, 0), nick="Mira"))
+    connect_player(server, host)
+    connect_player(server, guest)
+    try:
+        lobby_id = host.create_lobby()["lobby"]["lobby_id"]
+        assert guest.join_lobby(lobby_id)["ok"]
+        assert host.start_game()["error_code"] == "CannotStart"
+        assert guest.start_game()["error_code"] == "HostRequired"
+        assert host.configure_lobby(seed=17)["ok"]
+        assert host.ready()["ok"] and guest.ready()["ok"]
+        start = host.start_game()
+        assert start["ok"]
+        deadline = monotonic() + 10
+        while host.game is None or guest.game is None:
+            assert monotonic() < deadline, "Клиенты не получили game.update"
+            sleep(0.02)
+        assert host.game == guest.game
+        assert host.game["start_id"] == start["start_id"]
+        assert host.game["next_player_id"] in (host.player_id, guest.player_id)
+        assert set(host.level["players"]) == {host.player_id, guest.player_id}
+        assert host.game["level_num"] == 0
+    finally:
+        guest.disconnect()
+        host.disconnect()

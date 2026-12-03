@@ -1,12 +1,15 @@
 """Подключение игрока к выделенному серверу через pwntools."""
 
 import hashlib
+import random
 from threading import Lock, Thread
 from time import sleep
 
 from pwn import remote
 
 from minotaur.constants import PLAYER_ID_LENGTH
+from minotaur.exceptions import GenerationError, LevelError, PlaceError
+from minotaur.levels import generate_level
 from minotaur.online.protocol import Protocol
 
 
@@ -19,6 +22,9 @@ class Client:
         protocol: Протокол текущего соединения или None.
         lobby: Последний снимок своего лобби или None до входа.
         messages: История лобби по порядку, включая системные сообщения.
+        level: Карта, полученная при загрузке или в последнем game.update.
+        game: Последнее подтверждённое клиентом состояние партии.
+        _generation: Данные запроса генерации, ожидающего обработки после ACK.
         _lock: Блокировка доступа к соединению при обмене с сервером.
     """
 
@@ -33,6 +39,9 @@ class Client:
         self.protocol = None
         self.lobby = None
         self.messages = []
+        self.level = None
+        self.game = None
+        self._generation = None
         self._lock = Lock()
 
     def connect(self, host="46.23.98.58", port=1234):
@@ -131,6 +140,10 @@ class Client:
         """Отменить готовность к старту и вернуть ответ сервера."""
         return self._command("lobby", "unready", {})
 
+    def start_game(self):
+        """Запросить старт и вернуть ответ со start_id либо причиной отказа."""
+        return self._command("lobby", "start", {})
+
     def send_message(self, text):
         """Отправить сообщение игрокам своего лобби, в том числе во время игры.
 
@@ -170,6 +183,7 @@ class Client:
                 self.player.is_ready = self.lobby["ready"][self.player_id]
             elif reply.get("ok") and cmd == "leave":
                 self.lobby = None
+                self._clear_game()
                 self.messages = []
                 self.player.is_ready = False
             elif reply.get("ok") and cmd == "history":
@@ -187,7 +201,9 @@ class Client:
                 if self.protocol is not protocol:
                     return
                 try:
-                    if protocol.pending or protocol.tube.can_recv(timeout=0):
+                    if self._generation is not None:
+                        self._generate_level()
+                    elif protocol.pending or protocol.tube.can_recv(timeout=0):
                         protocol.receive(self._handle_request, self.player_id)
                     elif protocol.tube.closed["recv"]:
                         self._close()
@@ -224,6 +240,10 @@ class Client:
             Имя команды и данные ответа для Protocol.
         """
         cmd = packet["cmdid"]
+        if ((packet["topic"] == "lobby" and cmd in
+             ("prepare", "generate", "level")) or
+                (packet["topic"] == "game" and cmd == "update")):
+            return self._game_request(cmd, packet["data"])
         if packet["topic"] == "lobby" and cmd == "update":
             lobby = packet["data"].get("lobby")
             if type(lobby) is not dict:
@@ -236,6 +256,8 @@ class Client:
                                  "error_code": "InvalidData"}
                 self.lobby = lobby
                 self.player.is_ready = ready[self.player_id]
+                if lobby["state"] == "waiting":
+                    self._clear_game()
             return cmd, {"ok": True}
         if packet["topic"] == "chat" and cmd in ("history", "recv"):
             data = packet["data"]
@@ -264,9 +286,68 @@ class Client:
         return cmd, {"ok": False, "error": "Неизвестная команда.",
                      "error_code": "UnknownCommand"}
 
+    def _game_request(self, cmd, data):
+        """Принять этап запуска или снимок игры для текущей попытки старта.
+
+        Args:
+            cmd: prepare, generate, level или update.
+            data: Данные запроса сервера.
+
+        Returns:
+            Команда и результат для подтверждения через Protocol.
+        """
+        if (not self.lobby or data.get("lobby_id") != self.lobby["lobby_id"]
+                or data.get("start_id") != self.lobby["start_id"]):
+            return cmd, {"ok": False, "error": "Устаревший запрос партии."}
+        if cmd == "prepare":
+            self._clear_game()
+        elif cmd == "generate":
+            if self.lobby["host_id"] != self.player_id:
+                return cmd, {"ok": False, "error": "Карту создаёт хозяин."}
+            self._generation = data
+        else:
+            level = data.get("level")
+            if type(level) is not dict or self.player_id not in level.get(
+                    "players", {}):
+                return cmd, {"ok": False, "error": "Нет игрока на карте."}
+            self.level = level
+            if cmd == "update":
+                self.game = data
+        return cmd, {"ok": True}
+
+    def _generate_level(self):
+        """Сгенерировать карту у хозяина после ACK и отправить её серверу."""
+        data = self._generation
+        self._generation = None
+        result = {"start_id": data["start_id"]}
+        try:
+            players = data["players"].copy()
+            del players[self.player_id]
+            second_nick, = players.values()
+            rng = random.Random(data["seed"])
+            level = generate_level(data["level_num"], rng, self.player,
+                                   second_nick)
+            positions = {pid: {"pos": player.pos}
+                         for pid, player in level.players.items()}
+            result["level"] = {
+                "maze": level.maze, "key": level.key, "exit": level.exit,
+                "players": positions, "monsters": level.monsters,
+                "bonuses": list(level.bonuses.items()),
+            }
+        except (GenerationError, LevelError, PlaceError, KeyError, ValueError):
+            result["ok"] = False
+        self.protocol.request("lobby", "level", self.player_id, result)
+
+    def _clear_game(self):
+        """Освободить карту и данные партии при выходе или отмене запуска."""
+        self.level = None
+        self.game = None
+        self._generation = None
+
     def _close(self):
         """Закрыть соединение и очистить состояние клиента и игрока."""
         self.lobby = None
+        self._clear_game()
         self.messages = []
         self.player.is_ready = False
         self.protocol.tube.close()
