@@ -5,9 +5,11 @@ from time import monotonic, sleep
 
 from pwn import listen
 
+from minotaur.constants import DIRECTIONS, MAX_LEVEL
 from minotaur.custom_types import Cell, Player
 from minotaur.online.client import Client
 from minotaur.online.server import GameServer
+from minotaur.pathfinding import get_neighbors
 
 
 def connect_player(server, client):
@@ -250,4 +252,103 @@ def test_moves_and_replacement():
     finally:
         if new.player.is_connected:
             new.disconnect()
+        host.disconnect()
+
+
+def walk_into_monster(client, lobby):
+    """Поставить игрока рядом с монстром и сделать смертельный ход по TCP."""
+    level = lobby["game"].level
+    monster = lobby["monsters"][0]
+    target = monster.position
+    start = get_neighbors(level.maze, target)[0]
+    if any(p.pos == target for p in level.players.values()):
+        # Монстр сходит с клетки погибшего на соседнюю.
+        target, start = start, target
+        monster.position = target
+    level.players[client.player_id].pos = start
+    for direction, offset in DIRECTIONS.items():
+        if offset == (target.row - start.row, target.col - start.col):
+            assert client.move(direction)["ok"]
+            return
+    raise AssertionError("Монстр должен находиться в соседней клетке")
+
+
+def check_finished_lobby(client, lobby_id, state):
+    """Проверить итог после прихода обновления лобби."""
+    wait_for_field(client, "state", "waiting")
+    assert client.lobby["lobby_id"] == lobby_id
+    assert not any(client.lobby["ready"].values())
+    assert client.game is None
+    result = client.last_result
+    assert result["state"] == state
+    scores = {pid: p["score"] for pid, p in result["level"]["players"].items()}
+    assert client.lobby["last_scores"] == scores
+
+
+def test_campaign_and_restart():
+    """Семь побед, новая партия и общее поражение по двум TCP-соединениям."""
+    server = GameServer()
+    host = Client(Player(pos=Cell(0, 0), nick="Max"))
+    guest = Client(Player(pos=Cell(0, 0), nick="Mira"))
+    connect_player(server, host)
+    connect_player(server, guest)
+    try:
+        lobby_id = host.create_lobby()["lobby"]["lobby_id"]
+        guest.join_lobby(lobby_id)
+        host.configure_lobby(seed=17)
+        host.ready()
+        guest.ready()
+        assert host.start_game()["ok"]
+        lobby = server.lobbies[lobby_id]
+        for number in range(MAX_LEVEL):
+            wait_for_game_ack(server, lobby_id, host, guest)
+            for client in (host, guest):
+                assert client.game["level_num"] == number
+                assert not client.won_campaign()
+                players = client.level["players"]
+                assert all(p["is_alive"] for p in players.values())
+                if number:
+                    result = client.last_result
+                    assert result["state"] == "Win"
+                    assert result["level_num"] == number - 1
+                    for pid, previous in result["level"]["players"].items():
+                        assert players[pid]["score"] == previous["score"]
+            first, second = host, guest
+            if host.game["next_player_id"] == guest.player_id:
+                first, second = guest, host
+            # Подготовить конец карты: ключ взят, первый игрок уже на выходе.
+            level = lobby["game"].level
+            level.key = None
+            level.players[first.player_id].pos = level.exit
+            assert first.skip()["ok"]
+            wait_for_game_ack(server, lobby_id, host, guest)
+            assert second.game["escaped"] == [first.player_id]
+            walk_into_monster(second, lobby)
+        for client in (host, guest):
+            check_finished_lobby(client, lobby_id, "Win")
+            assert client.won_campaign()
+            assert client.last_result["level_num"] == MAX_LEVEL - 1
+        assert host.last_result == guest.last_result
+
+        host.ready()
+        guest.ready()
+        assert host.start_game()["ok"]
+        wait_for_game_ack(server, lobby_id, host, guest)
+        for client in (host, guest):
+            assert client.last_result is None and client.game["level_num"] == 0
+            assert not client.won_campaign()
+            players = client.level["players"]
+            assert all(p["score"] == 0 for p in players.values())
+        first, second = host, guest
+        if host.game["next_player_id"] == guest.player_id:
+            first, second = guest, host
+        walk_into_monster(first, lobby)
+        wait_for_game_ack(server, lobby_id, host, guest)
+        walk_into_monster(second, lobby)
+        for client in (host, guest):
+            check_finished_lobby(client, lobby_id, "Lose")
+            assert not client.won_campaign()
+        assert host.last_result == guest.last_result
+    finally:
+        guest.disconnect()
         host.disconnect()

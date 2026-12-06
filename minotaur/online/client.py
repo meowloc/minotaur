@@ -7,7 +7,7 @@ from time import sleep
 
 from pwn import remote
 
-from minotaur.constants import PLAYER_ID_LENGTH
+from minotaur.constants import MAX_LEVEL, PLAYER_ID_LENGTH
 from minotaur.exceptions import GenerationError, LevelError, PlaceError
 from minotaur.levels import generate_level
 from minotaur.online.protocol import Protocol
@@ -24,6 +24,8 @@ class Client:
         messages: История лобби по порядку, включая системные сообщения.
         level: Карта, полученная при загрузке или в последнем game.update.
         game: Последнее подтверждённое клиентом состояние партии.
+        last_result: Последний снимок Win или Lose с номером уровня и очками.
+            Доступен и после смены карты или возврата в то же лобби.
         _generation: Данные запроса генерации, ожидающего обработки после ACK.
         _lock: Блокировка доступа к соединению при обмене с сервером.
     """
@@ -41,6 +43,7 @@ class Client:
         self.messages = []
         self.level = None
         self.game = None
+        self.last_result = None
         self._generation = None
         self._lock = Lock()
 
@@ -144,6 +147,14 @@ class Client:
         """Запросить старт и вернуть ответ со start_id либо причиной отказа."""
         return self._command("lobby", "start", {})
 
+    def won_campaign(self):
+        """Вернуть True, если сервер подтвердил победу на последней карте."""
+        result = self.last_result
+        if result is None:
+            return False
+        return (result["state"] == "Win"
+                and result["level_num"] == MAX_LEVEL - 1)
+
     def move(self, direction):
         """Попросить сервер переместить игрока на одну клетку.
 
@@ -208,6 +219,7 @@ class Client:
                 self.player.is_ready = self.lobby["ready"][self.player_id]
             elif reply.get("ok") and cmd == "leave":
                 self.lobby = None
+                self.last_result = None
                 self._clear_game()
                 self.messages = []
                 self.player.is_ready = False
@@ -325,6 +337,7 @@ class Client:
                 or data.get("start_id") != self.lobby["start_id"]):
             return cmd, {"ok": False, "error": "Устаревший запрос партии."}
         if cmd == "prepare":
+            self.last_result = None
             self._clear_game()
         elif cmd == "generate":
             if self.lobby["host_id"] != self.player_id:
@@ -338,6 +351,8 @@ class Client:
             self.level = level
             if cmd == "update":
                 self.game = data
+                if data["state"] in ("Win", "Lose"):
+                    self.last_result = data
         return cmd, {"ok": True}
 
     def _generate_level(self):
@@ -372,6 +387,7 @@ class Client:
     def _close(self):
         """Закрыть соединение и очистить состояние клиента и игрока."""
         self.lobby = None
+        self.last_result = None
         self._clear_game()
         self.messages = []
         self.player.is_ready = False
