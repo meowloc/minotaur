@@ -1,6 +1,6 @@
 <div align="center">
 
-# Migit statusnotaur
+# Minotaur
 
 [![Tests](https://github.com/meowloc/minotaur/actions/workflows/tests.yml/badge.svg)](https://github.com/meowloc/minotaur/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776ab?logo=python&logoColor=white)
