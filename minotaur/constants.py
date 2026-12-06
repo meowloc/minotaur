@@ -25,11 +25,27 @@ Attributes:
         символов из 0–9 и a–f, например ``"e482ab"``.
     MONSTER_MIN_SPAWN_DISTANCE: Минимальное расстояние в шагах
         от игрока до монстра при расстановке.
+    MONSTER_KEY_DISTANCE: Минимальное расстояние в шагах от ключа
+        до монстра при расстановке, чтобы монстр не сторожил ключ.
+    MONSTER_EXIT_DISTANCE: Минимальное расстояние в шагах от выхода
+        до монстра при расстановке.
+    START_ESCAPE_MARGIN: На сколько шагов игрок должен опережать
+        любого монстра на пути из стартового тупика.
+    SAFE_ROUTE_TURNS: Сколько первых клеток маршрута игрока к ключу
+        и выходу не может перехватить ни один монстр.
+    GENERATION_ATTEMPTS: Сколько раз строится новый лабиринт, если на
+        нём не удалось безопасно расставить монстров.
+    RELAXED_ATTEMPTS: Сколько последних попыток генерации расставляют
+        монстров по упрощённым правилам, чтобы вдвоём не падать.
     MINOTAUR_JUMP_RANGE: Дальность прыжка Минотавра в клетках; стены
         прыжку не мешают.
     MINOTAUR_AIM_TURNS: Сколько ходов требуется Минотавру на совершение прыжка.
     MINOTAUR_REST_TURNS: Сколько ходов Минотавр отдыхает после прыжка.
     HUNTER_STEP_RATE: Охотник ходит раз в столько ходов.
+    HUNTER_SIGHT_STEPS: Расстояние в шагах, с которого охотник видит
+        игрока; дальше он бродит.
+    HUNTER_SIGHT_TEAM_BONUS: На сколько шагов дальше охотник видит
+        игроков при игре вдвоём: вдвоём играть легче.
     WANDERER_STEP_RATE: Бродяга ходит раз в столько ходов.
     WANDERER_CHASE_BFS_STEPS: Расстояние в шагах, с которого бродяга
         замечает игрока и начинает погоню.
@@ -90,12 +106,20 @@ DIRECTIONS = {
 PLAYER_ID_LENGTH = 6
 
 MONSTER_MIN_SPAWN_DISTANCE = 7
+MONSTER_KEY_DISTANCE = 6
+MONSTER_EXIT_DISTANCE = 6
+START_ESCAPE_MARGIN = 2
+SAFE_ROUTE_TURNS = 10
+GENERATION_ATTEMPTS = 50
+RELAXED_ATTEMPTS = 10
 
 MINOTAUR_JUMP_RANGE = 6
 MINOTAUR_AIM_TURNS = 2
 MINOTAUR_REST_TURNS = 3
 
 HUNTER_STEP_RATE = 1
+HUNTER_SIGHT_STEPS = 5
+HUNTER_SIGHT_TEAM_BONUS = 7
 
 WANDERER_STEP_RATE = 1
 WANDERER_CHASE_BFS_STEPS = 5
