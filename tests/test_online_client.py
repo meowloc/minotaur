@@ -189,3 +189,65 @@ def test_host_starts_game():
     finally:
         guest.disconnect()
         host.disconnect()
+
+
+def wait_for_game_ack(server, lobby_id, *clients):
+    """Дождаться снимка у клиентов и подтверждения от каждого на сервере."""
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        with server.lock:
+            lobby = server.lobbies[lobby_id]
+            if lobby["state"] == "started" and not lobby["game_waiting"]:
+                update_id = lobby["game_update_id"]
+                if all(c.game and c.game["update_id"] == update_id
+                       for c in clients):
+                    return
+        sleep(0.02)
+    raise AssertionError("Не все клиенты подтвердили состояние партии")
+
+
+def test_moves_and_replacement():
+    """Оба видят ход; после обрыва новый игрок занимает место гостя."""
+    server = GameServer()
+    host = Client(Player(pos=Cell(0, 0), nick="Max"))
+    guest = Client(Player(pos=Cell(0, 0), nick="Mira"))
+    new = Client(Player(pos=Cell(0, 0), nick="Alex"))
+    connect_player(server, host)
+    connect_player(server, guest)
+    try:
+        lobby_id = host.create_lobby()["lobby"]["lobby_id"]
+        assert guest.join_lobby(lobby_id)["ok"]
+        # На карте с seed=17 гость стоит в коридоре справа от хозяина.
+        host.configure_lobby(seed=17)
+        host.ready()
+        guest.ready()
+        assert host.start_game()["ok"]
+        wait_for_game_ack(server, lobby_id, host, guest)
+        old = host.game
+        assert host.skip()["error_code"] == "NotYourTurn"
+        assert guest.move("up")["error_code"] == "InvalidMove"
+        assert guest.game == old
+        assert guest.move("right")["ok"]
+        wait_for_game_ack(server, lobby_id, host, guest)
+        assert host.game == guest.game
+        assert host.game["next_player_id"] == host.player_id
+        old_pos = old["level"]["players"][guest.player_id]["pos"]
+        new_pos = guest.level["players"][guest.player_id]["pos"]
+        assert new_pos == [old_pos[0], old_pos[1] + 1]
+        assert host.skip()["ok"]
+        wait_for_game_ack(server, lobby_id, host, guest)
+        assert host.sync()["error_code"] == "NoPendingUpdate"
+
+        with guest._lock:
+            guest.protocol.tube.close()
+        wait_for_field(host, "state", "paused")
+        connect_player(server, new)
+        assert new.join_lobby(lobby_id)["ok"]
+        wait_for_game_ack(server, lobby_id, host, new)
+        assert new.level["players"][new.player_id]["pos"] == new_pos
+        assert new.game == host.game
+        assert new.skip()["ok"]
+    finally:
+        if new.player.is_connected:
+            new.disconnect()
+        host.disconnect()

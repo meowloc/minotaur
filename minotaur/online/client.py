@@ -144,6 +144,31 @@ class Client:
         """Запросить старт и вернуть ответ со start_id либо причиной отказа."""
         return self._command("lobby", "start", {})
 
+    def move(self, direction):
+        """Попросить сервер переместить игрока на одну клетку.
+
+        Args:
+            direction: Направление up, down, left или right.
+
+        Returns:
+            Ответ с ok или причиной отказа. Новая позиция приходит
+            отдельно в game.update после принятого хода.
+        """
+        return self._command("game", "move", {"direction": direction})
+
+    def skip(self):
+        """Пропустить свой ход и вернуть ответ сервера."""
+        return self._command("game", "skip", {})
+
+    def sync(self):
+        """Запросить повтор ожидающего подтверждения game.update.
+
+        Returns:
+            Ответ с ok или причиной отказа. При успехе снимок придёт
+            отдельно. Если всё уже подтверждено, код отказа — NoPendingUpdate.
+        """
+        return self._command("game", "sync", {})
+
     def send_message(self, text):
         """Отправить сообщение игрокам своего лобби, в том числе во время игры.
 
@@ -160,7 +185,7 @@ class Client:
         return self._command("chat", "history", {})
 
     def _command(self, topic, cmd, data):
-        """Отправить команду и применить полученные данные лобби или чата.
+        """Отправить команду лобби, чата или игры и обработать ответ.
 
         Args:
             topic: Топик команды.
