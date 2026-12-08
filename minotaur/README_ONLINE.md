@@ -408,15 +408,25 @@ from minotaur.online.client import Client
 
 player = Player(pos=Cell(0, 0), nick="Max")
 client = Client(player)
-reply = client.connect("127.0.0.1", 1234)
-if reply["ok"]:
-    print(client.player_id, player.is_connected)
-    print(client.disconnect())
+try:
+    reply = client.connect("127.0.0.1", 1234)
+except ConnectionError as error:
+    print(error)
 else:
-    print(reply["error_code"], reply["error"])
+    if reply["ok"]:
+        print(client.player_id, player.is_connected)
+        print(client.disconnect())
+    else:
+        print(reply["error_code"], reply["error"])
 ```
 
 Без аргументов `connect()` использует адрес `46.23.98.58` и порт `1234`.
+Если TCP-соединение открыть не удалось, `ConnectionError` содержит адрес и порт.
+Если связь оборвалась уже во время игры или в лобби, интерфейс может показать
+`client.error`. Там сохраняется последнее сообщение `system.error` от сервера
+или текст «Соединение с сервером потеряно.». При новой попытке подключения
+клиент сбрасывает это поле в `None`.
+
 Клиент вычисляет ID по нику, отправляет `system.hello` и устанавливает
 `player.is_connected` после успешного ответа. Если ник уже занят, сервер
 вернёт `PlayerAlreadyConnected`. Клиент закроет это соединение, и позднее
