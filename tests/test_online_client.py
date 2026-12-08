@@ -34,6 +34,7 @@ def test_connect_and_disconnect():
     assert server.players[max_client.player_id] == "Max"
     assert max_client.disconnect()["ok"]
     assert not max_client.player.is_connected
+    assert max_client.error is None
     assert server.players == {mira.player_id: "Mira"}
     assert mira.disconnect()["ok"]
 

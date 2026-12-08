@@ -6,6 +6,7 @@ from threading import Lock, Thread
 from time import sleep
 
 from pwn import remote
+from pwnlib.exception import PwnlibException
 
 from minotaur.constants import MAX_LEVEL, PLAYER_ID_LENGTH
 from minotaur.exceptions import GenerationError, LevelError, PlaceError
@@ -20,6 +21,8 @@ class Client:
         player: Игрок, чей ник используется при регистрации.
         player_id: ID текущего соединения или None до подключения.
         protocol: Протокол текущего соединения или None.
+        error: Последнее сообщение system.error или сообщение об обрыве связи.
+            Сбрасывается при новом подключении.
         lobby: Последний снимок своего лобби или None до входа.
         messages: История лобби по порядку, включая системные сообщения.
         level: Карта, полученная при загрузке или в последнем game.update.
@@ -39,6 +42,7 @@ class Client:
         self.player = player
         self.player_id = None
         self.protocol = None
+        self.error = None
         self.lobby = None
         self.messages = []
         self.level = None
@@ -60,6 +64,7 @@ class Client:
         Raises:
             ValueError: Игроку ещё не задан ник.
             RuntimeError: У клиента уже открыто соединение.
+            ConnectionError: Не удалось открыть TCP-соединение с сервером.
         """
         with self._lock:
             if self.protocol is not None:
@@ -69,7 +74,13 @@ class Client:
                 raise ValueError("Нужен ник игрока.")
             self.player.is_connected = False
             digest = hashlib.md5(nick.encode("utf-8")).hexdigest()
-            tube = remote(host, port, timeout=3)
+            self.error = None
+            try:
+                tube = remote(host, port, timeout=3)
+            except (PwnlibException, OSError) as error:
+                raise ConnectionError(
+                    f"Не удалось подключиться к серверу {host}:{port}."
+                ) from error
             self.protocol = Protocol(tube)
             self.player_id = digest[:PLAYER_ID_LENGTH]
             try:
@@ -212,7 +223,7 @@ class Client:
             try:
                 reply = self._request(topic, cmd, data)
             except (EOFError, OSError):
-                self._close()
+                self._close(lost=True)
                 raise
             if reply.get("ok") and "lobby" in reply:
                 self.lobby = reply["lobby"]
@@ -243,10 +254,10 @@ class Client:
                     elif protocol.pending or protocol.tube.can_recv(timeout=0):
                         protocol.receive(self._handle_request, self.player_id)
                     elif protocol.tube.closed["recv"]:
-                        self._close()
+                        self._close(lost=True)
                         return
                 except (EOFError, OSError):
-                    self._close()
+                    self._close(lost=True)
                     return
             sleep(0.05)
 
@@ -319,6 +330,7 @@ class Client:
                         self.messages.append(message)
             return cmd, {"ok": True}
         if packet["topic"] == "system" and cmd == "error":
+            self.error = packet["data"].get("error")
             return cmd, {"ok": True}
         return cmd, {"ok": False, "error": "Неизвестная команда.",
                      "error_code": "UnknownCommand"}
@@ -384,8 +396,14 @@ class Client:
         self.game = None
         self._generation = None
 
-    def _close(self):
-        """Закрыть соединение и очистить состояние клиента и игрока."""
+    def _close(self, lost=False):
+        """Закрыть соединение и очистить состояние клиента и игрока.
+
+        Args:
+            lost: Связь прервалась во время обмена с сервером.
+        """
+        if lost and not self.error:
+            self.error = "Соединение с сервером потеряно."
         self.lobby = None
         self.last_result = None
         self._clear_game()
