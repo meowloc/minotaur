@@ -2,6 +2,7 @@ import random
 
 import pytest
 
+from minotaur import constants
 from minotaur.custom_types import Cell, Player
 from minotaur.exceptions import LevelError
 from minotaur.monsters import Hunter, Monster, Wanderer
@@ -76,7 +77,7 @@ def test_hunter_chases_player(maze, start, player, expected):
 def test_hunter_intercepts_on_way_to_key(start, key, expected):
     """Пока ключ не поднят, охотник идёт наперерез игроку к ключу,
     а если не успевает раньше игрока, идёт к самому игроку."""
-    hunter = Hunter(start)
+    hunter = Hunter(start, visibility_range=20)
     hunter.tick(mock_loop, make_players(Cell(1, 1)), 0,
                 random.Random(0), False, key)
     assert hunter.position == expected
@@ -126,3 +127,40 @@ def test_wanderer_in_wall():
     with pytest.raises(LevelError):
         wanderer.tick(mock_maze_5_rows_5_cols, make_players(Cell(3, 1)),
                       0, random.Random(0), False)
+
+
+def test_hunter_sees_farther_with_two_players(monkeypatch):
+    """Вдвоём охотник видит игрока дальше и идёт к нему."""
+    monkeypatch.setattr(constants, "HUNTER_SIGHT_TEAM_BONUS", 3)
+    players = make_players(Cell(1, 9))
+    players["000002"] = Player(nick="Anna", pos=Cell(1, 9))
+    hunter = Hunter(Cell(1, 5), visibility_range=1)
+    hunter.tick(mock_corridor, players, 0, random.Random(0), False)
+    assert hunter.position == Cell(1, 6)
+
+
+def test_hunter_does_not_see_beyond_range():
+    """Одинокого игрока дальше дальности зрения охотник не преследует."""
+    moved = set()
+    for seed in range(20):
+        hunter = Hunter(Cell(1, 5), visibility_range=1)
+        hunter.tick(mock_corridor, make_players(Cell(1, 9)), 0,
+                    random.Random(seed), False)
+        moved.add(hunter.position)
+    assert moved == {Cell(1, 4), Cell(1, 6)}
+
+
+def test_hunter_does_not_step_into_other_monster():
+    """Охотник не встаёт на клетку другого монстра и стоит, если не обойти."""
+    hunter = Hunter(Cell(1, 5), visibility_range=20)
+    hunter.tick(mock_corridor, make_players(Cell(1, 9)), 0,
+                random.Random(0), False, None, frozenset({Cell(1, 6)}))
+    assert hunter.position == Cell(1, 5)
+
+
+def test_wanderer_does_not_step_into_other_monster():
+    """Бродяга обходит занятую клетку и бродит в свободную сторону."""
+    wanderer = Wanderer(Cell(1, 5))
+    wanderer.tick(mock_corridor, make_players(Cell(1, 9)), 0,
+                  random.Random(0), False, None, frozenset({Cell(1, 6)}))
+    assert wanderer.position == Cell(1, 4)

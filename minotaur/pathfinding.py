@@ -1,6 +1,7 @@
 """Поиск соседних клеток, расстояний и кратчайших путей в лабиринте."""
 
 from collections import deque
+from collections.abc import Collection
 from minotaur.exceptions import LevelError
 from minotaur.custom_types import Maze, Cell
 
@@ -78,12 +79,16 @@ def get_neighbors(maze: Maze, cell: Cell) -> list[Cell]:
     return neighbors
 
 
-def get_bfs_distances(maze: Maze, start: Cell) -> dict[Cell, int]:
+def get_bfs_distances(
+        maze: Maze, start: Cell, blocked: Collection[Cell] = ()
+) -> dict[Cell, int]:
     """Вычисляет кратчайшие расстояния от стартовой клетки до всех достижимых.
 
     Args:
         maze: Двумерная сетка тайлов, индексируется как ``maze[row][col]``.
         start: Клетка, от которой считаются расстояния.
+        blocked: Клетки, через которые идти нельзя (например, занятые
+            другими монстрами). В словарь они не попадают.
 
     Returns:
         Словарь, сопоставляющий каждой достижимой клетке минимальное
@@ -101,7 +106,7 @@ def get_bfs_distances(maze: Maze, start: Cell) -> dict[Cell, int]:
     while queue:
         curr_cell = queue.popleft()
         for next_cell in get_neighbors(maze, curr_cell):
-            if next_cell not in distances:
+            if next_cell not in distances and next_cell not in blocked:
                 distances[next_cell] = distances[curr_cell] + 1
                 queue.append(next_cell)
 
@@ -109,7 +114,8 @@ def get_bfs_distances(maze: Maze, start: Cell) -> dict[Cell, int]:
 
 
 def get_shortest_path(
-        maze: Maze, start: Cell, goal: Cell, length: int | None = None
+        maze: Maze, start: Cell, goal: Cell, length: int | None = None,
+        blocked: Collection[Cell] = ()
 ) -> list[Cell]:
     """Находит кратчайший путь от стартовой клетки до заданной.
 
@@ -119,6 +125,8 @@ def get_shortest_path(
         goal: Клетка, в которую нужно прийти.
         length: Сколько первых шагов пути вернуть. Если не указано,
             возвращается весь путь.
+        blocked: Клетки, через которые идти нельзя (например, занятые
+            другими монстрами). ``goal`` в них входить не должна.
 
     Returns:
         Список клеток кратчайшего пути по порядку, начиная с первого
@@ -130,7 +138,7 @@ def get_shortest_path(
     Raises:
         LevelError: Если лабиринт, ``start`` или ``goal`` не прошли
             проверку ``validate_input``, ``goal`` недостижима из
-            ``start`` или ``length`` меньше 1.
+            ``start`` в обход ``blocked`` или ``length`` меньше 1.
     """
     validate_input(maze, start)
     validate_input(maze, goal)
@@ -140,7 +148,7 @@ def get_shortest_path(
     while queue:
         curr_cell = queue.popleft()
         for next_cell in get_neighbors(maze, curr_cell):
-            if next_cell not in paths:
+            if next_cell not in paths and next_cell not in blocked:
                 path = paths[curr_cell] + [next_cell]
                 paths[next_cell] = path
                 queue.append(next_cell)
