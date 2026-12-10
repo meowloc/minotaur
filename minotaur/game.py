@@ -350,13 +350,17 @@ def step(game: GameState, player_id: str, action: str,
                 return
             for monster in monsters_in_level:
                 monster_old_pos = monster.position
+                occupied = frozenset(other.position
+                                     for other in monsters_in_level
+                                     if other is not monster)
                 monster.tick(
                     curr_level.maze,
                     curr_level.players,
                     game.turn,
                     game.rng,
                     is_freeze_active,
-                    curr_level.key
+                    curr_level.key,
+                    occupied
                 )
                 for curr_id, player in curr_level.players.items():
                     if not player.is_alive:
