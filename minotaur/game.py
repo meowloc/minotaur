@@ -4,7 +4,7 @@ import random
 from minotaur import constants
 from minotaur.levels import generate_level
 from minotaur.custom_types import Level, Cell
-from minotaur.exceptions import MovementError, LevelError
+from minotaur.exceptions import MovementError, LevelError, GameStateError
 from minotaur.monsters import Monster, Minotaur
 from minotaur.pathfinding import get_shortest_path, get_bfs_distances
 
@@ -48,6 +48,10 @@ def fog(game: GameState, player_id: str) -> None:
     Args:
         game: Текущее состояние игры.
         player_id: ID игрока, для которого обновляется видимость.
+
+    Raises:
+        LevelError: Если радиус освещения отрицательный
+            или радиус полутени меньше радиуса освещения.
     """
     player = game.level.players[player_id]
     distances = get_bfs_distances(game.level.maze, player.pos)
@@ -57,6 +61,9 @@ def fog(game: GameState, player_id: str) -> None:
         light_radius += constants.BONUS_TORCH_RADIUS
 
     shadow_radius = light_radius + constants.SHADOW_RADIUS
+
+    if light_radius < 0 or shadow_radius < light_radius:
+        raise LevelError("Некорректный радиус видимости!")
 
     visible = {
         cell for cell, distance in distances.items()
@@ -151,7 +158,12 @@ def key_actions(key: str, level: Level, player_id: str) -> None:
         key: Нажатая клавиша.
         level: Текущий уровень игры.
         player_id: ID игрока, выполняющего действие.
+
+    Raises:
+        MovementError: Если клавиша неизвестна или ход невозможен.
     """
+    if key not in constants.KEY_BINDINGS:
+        raise MovementError(f"Клавиша {key} не находится в константах!")
     curr_action = constants.KEY_BINDINGS[key]
     if not level.is_pause_on:
         if curr_action == "wait":
@@ -193,49 +205,47 @@ def check_collision(player_old_pos: Cell, monster_old_pos: Cell,
 def lose(game: GameState) -> None:
     """Обрабатывает поражение игроков.
 
-    Устанавливает состояние поражения, когда все игроки погибли.
+    Устанавливает состояние Lose и подсчитывает суммарные
+    очки игроков.
 
     Args:
         game: Текущее состояние игры.
+
+    Raises:
+        GameStateError: Если уровень или игра уже пройдены.
     """
+    if game.state in ["Win", "gameCompleted"]:
+        raise GameStateError("Поражение невозможно, вы уже прошли данный уровень!")
     game.state = "Lose"
-    player_score(game)
-
-
-def player_score(game: GameState) -> None:
-    """Начисляет очки выжившим и обновляет общий счёт команды.
-
-    При победе учитывает очки за уровень, скорость и личные бонусы.
-    При поражении новые очки не начисляются.
-    Сбрасывает бонусные очки текущего уровня у всех игроков.
-
-    Args:
-        game: Текущее состояние игры.
-    """
-    if game.state not in ["Round", "Lose"]:
-        for player in game.level.players.values():
-            if player.is_alive:
-                player.score += (
-                        constants.SCORE_PER_LEVEL
-                        + max(0, constants.SCORE_SPEED_BASE - game.turn)
-                        + player.score_from_bonuses
-                )
     game.score = sum(player.score for player in game.level.players.values())
 
 
 def win(game: GameState) -> None:
     """Обрабатывает успешное прохождение уровня.
 
-    Начисляет базовые очки за уровень и бонус за скорость,
-    сохраняя ранее набранные очки.
-    Устанавливает состояние игры Win.
+    Начисляет выжившим игрокам очки за уровень, скорость
+    прохождения и собранные бонусы.
+    Устанавливает состояние Win или gameCompleted
+    в зависимости от номера уровня.
 
     Args:
         game: Текущее состояние игры.
+
+    Raises:
+        GameStateError: Если игроки уже проиграли.
     """
+    if game.state == "Lose":
+        raise GameStateError("Победа невозможна, когда вы уже проиграли!")
     game.state = "Win" if game.level_num < constants.MAX_LEVEL \
         else "gameCompleted"
-    player_score(game)
+    for player in game.level.players.values():
+        if player.is_alive:
+            player.score += (
+                    constants.SCORE_PER_LEVEL
+                    + max(0, constants.SCORE_SPEED_BASE - game.turn)
+                    + player.score_from_bonuses
+            )
+    game.score = sum(player.score for player in game.level.players.values())
 
 
 def step(game: GameState, player_id: str, action: str,
@@ -260,7 +270,10 @@ def step(game: GameState, player_id: str, action: str,
         monsters_in_level: Монстры текущего уровня.
 
     Raises:
-        MovementError: Если клавиша неизвестна или ход невозможен.
+        MovementError: Если клавиша неизвестна, ход невозможен
+            или нарушена очерёдность действий.
+        LevelError: Если бонус неизвестен или радиус
+            видимости некорректен.
     """
 
     if game.turn == 0:
@@ -282,13 +295,11 @@ def step(game: GameState, player_id: str, action: str,
     }
     curr_level.players[player_id].help_used = False
     player_old_pos = curr_level.players[player_id].pos
-    if action not in constants.KEY_BINDINGS:
-        raise MovementError(f"Клавиша {action} не находится в константах!")
-    else:
-        if (player_id in game.players_old_pos
-                and constants.KEY_BINDINGS[action] not in ("pause", "help")):
-            raise MovementError("Ваша очередь еще не настала")
-        key_actions(action, curr_level, player_id)
+
+    if (player_id in game.players_old_pos
+            and constants.KEY_BINDINGS.get(action) not in ("pause", "help")):
+        raise MovementError("Ваша очередь еще не настала")
+    key_actions(action, curr_level, player_id)
     if curr_level.is_pause_on:
         return
     else:
@@ -389,25 +400,28 @@ def step(game: GameState, player_id: str, action: str,
 
 
 def change_level(game: GameState, player_id: str) -> None:
-    """Подготавливает игру к переходу или перезапуску уровня.
+    """Подготавливает игру к переходу на следующий уровень.
 
-    После победы увеличивает номер уровня, после поражения
-    сохраняет текущий номер. Восстанавливает игроков, сбрасывает
-    временные эффекты и сохраняет набранные очки.
+    Увеличивает номер уровня, восстанавливает игроков,
+    сбрасывает временные эффекты и сохраняет набранные очки.
 
     Args:
         game: Текущее состояние игры.
         player_id: ID игрока, запускающего генерацию уровня.
-    """
-    if game.state == "Win":
-        game.level_num += 1
 
+    Raises:
+        GameStateError: Если текущий уровень не пройден
+            или игра уже завершена.
+    """
+    if game.state != "Win":
+        raise GameStateError(
+            "Переход на следующий уровень невозможен в данный момент!")
+    game.level_num += 1
     game.state = "Round"
     game.turn = 0
     game.explored.clear()
     game.message = ""
     game.players_old_pos.clear()
-
     old_player_score = {}
 
     for player in game.level.players.values():

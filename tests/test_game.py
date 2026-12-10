@@ -6,7 +6,7 @@ import pytest
 
 from minotaur import constants
 from minotaur.custom_types import Player, Level, Cell
-from minotaur.exceptions import MovementError, LevelError
+from minotaur.exceptions import MovementError, LevelError, GameStateError
 from minotaur.game import (
     GameState, apply_bonus, check_collision, fog, key_actions,
     lose, move_player, step, win, change_level
@@ -485,3 +485,53 @@ def test_next_level_changing(game_state):
     assert player_1.compass_active is False
     assert level.freeze_turns == 0
     assert player_1.score == player_score_1
+
+
+def test_fog_invalid_radius(game_state, monkeypatch):
+    """Некорректные радиусы видимости вызывают ошибку."""
+    first, _, level = game_state
+    game = GameState(level=level, level_num=0, rng=random.Random(0))
+
+    monkeypatch.setattr(constants, "VIEW_RADIUS", -1)
+    with pytest.raises(LevelError):
+        fog(game, first)
+
+    monkeypatch.setattr(constants, "VIEW_RADIUS", 3)
+    monkeypatch.setattr(constants, "SHADOW_RADIUS", -1)
+    with pytest.raises(LevelError):
+        fog(game, first)
+
+
+def test_lose_after_win(game_state):
+    """Нельзя проиграть после победы."""
+    _, _, level = game_state
+    game = GameState(level=level, level_num=0, rng=random.Random(0))
+
+    game.state = "Win"
+    with pytest.raises(GameStateError):
+        lose(game)
+
+    game.state = "gameCompleted"
+    with pytest.raises(GameStateError):
+        lose(game)
+
+
+def test_win_after_lose(game_state):
+    """Нельзя победить после поражения."""
+    _, _, level = game_state
+    game = GameState(level=level, level_num=0, rng=random.Random(0))
+    game.state = "Lose"
+
+    with pytest.raises(GameStateError):
+        win(game)
+
+
+def test_change_level_invalid_state(game_state):
+    """Переход разрешён только после победы на уровне."""
+    first, _, level = game_state
+    game = GameState(level=level, level_num=0, rng=random.Random(0))
+
+    for state in ("Round", "Lose", "gameCompleted"):
+        game.state = state
+        with pytest.raises(GameStateError):
+            change_level(game, first)
