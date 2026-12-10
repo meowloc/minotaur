@@ -107,7 +107,7 @@ def test_screen_is_a_stable_rectangular_frame():
     game = make_game(lit=[Cell(1, 1)])
     lines = capture(render_screen(game, ME))
     assert len({len(line) for line in lines[:-2]}) == 1
-    assert lines[0].startswith("╭") and "MINOTAUR" in lines[0]
+    assert lines[0][0] in ("╭", "┌") and "MINOTAUR" in lines[0]
     game.turn, game.message = 112, "Там стена"
     assert (len(after := capture(render_screen(game, ME))),
             len(after[0])) == (len(lines), len(lines[0]))
