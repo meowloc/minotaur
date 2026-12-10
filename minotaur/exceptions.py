@@ -39,3 +39,7 @@ class PlaceError(MinotaurError, ValueError):
 
 class MovementError(MinotaurError, ValueError):
     """Ошибка при движении игрока."""
+
+
+class GameStateError(MinotaurError, ValueError):
+    """Ошибка при неправильном статусе игры."""

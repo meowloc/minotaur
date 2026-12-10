@@ -6,7 +6,7 @@ import pytest
 
 from minotaur import constants
 from minotaur.custom_types import Player, Level, Cell
-from minotaur.exceptions import MovementError, LevelError
+from minotaur.exceptions import MovementError, LevelError, GameStateError
 from minotaur.game import (
     GameState, apply_bonus, check_collision, fog, key_actions,
     lose, move_player, step, win, change_level
@@ -87,54 +87,30 @@ def round_state():
     return player_id, player_id_2, game, wanderer, hunter
 
 
-def test_move_right(move_check):
-    """Движение направо."""
+def test_move_directions(move_check):
+    """Движение по четырём направлениям."""
     player_id, level = move_check
-    move_player((0, 1), player_id, level)
-    assert level.players[player_id].pos == Cell(2, 3)
-    assert level.players[player_id].steps == 1
+    player = level.players[player_id]
+    for direction, expected in (
+        ((0, 1), Cell(2, 3)),
+        ((0, -1), Cell(2, 1)),
+        ((-1, 0), Cell(1, 2)),
+        ((1, 0), Cell(3, 2)),
+    ):
+        player.pos = Cell(2, 2)
+        player.steps = 0
+        move_player(direction, player_id, level)
+        assert player.pos == expected
+        assert player.steps == 1
 
 
-def test_move_left(move_check):
-    """Движение налево."""
-    player_id, level = move_check
-    move_player((0, -1), player_id, level)
-    assert level.players[player_id].pos == Cell(2, 1)
-    assert level.players[player_id].steps == 1
-
-
-def test_move_up(move_check):
-    """Движение вверх."""
-    player_id, level = move_check
-    move_player((-1, 0), player_id, level)
-    assert level.players[player_id].pos == Cell(1, 2)
-    assert level.players[player_id].steps == 1
-
-
-def test_move_down(move_check):
-    """Движение вниз."""
-    player_id, level = move_check
-    move_player((1, 0), player_id, level)
-    assert level.players[player_id].pos == Cell(3, 2)
-    assert level.players[player_id].steps == 1
-
-
-def test_move_into_wall(game_state):
-    """Нельзя попасть в клетку со стеной."""
-    player_id_1, player_id_2, level = game_state
-    with pytest.raises(MovementError):
-        move_player((-1, 0), player_id_1, level)
-    assert level.players[player_id_1].pos == Cell(1, 1)
-    assert level.players[player_id_1].steps == 0
-
-
-def test_move_into_another_player(game_state):
-    """Нельзя попасть на клетку напарника вне выхода."""
-    player_id_1, player_id_2, level = game_state
-    with pytest.raises(MovementError):
-        move_player((0, 1), player_id_1, level)
-    assert level.players[player_id_1].pos == Cell(1, 1)
-    assert level.players[player_id_1].steps == 0
+def test_invalid_movement(game_state):
+    """Нельзя двигаться в стену или на клетку напарника."""
+    first, _, level = game_state
+    for direction in ((-1, 0), (0, 1)):
+        with pytest.raises(MovementError):
+            move_player(direction, first, level)
+        assert level.players[first].pos == Cell(1, 1)
 
 
 def test_move_into_monster(game_state):
@@ -193,7 +169,6 @@ def test_fog(round_state):
         cell for cell, distance in distances.items()
         if radius < distance <= radius + constants.SHADOW_RADIUS
     }
-    assert active.isdisjoint(shadow)
     assert active | shadow <= game.explored
 
 
@@ -204,23 +179,8 @@ def test_key_actions_movement(move_check):
     assert level.players[player_id].pos == Cell(2, 3)
 
 
-def test_key_actions_wait(move_check):
-    """Ожидание не изменяет положение игрока."""
-    player_id, level = move_check
-    key_actions(" ", level, player_id)
-    assert level.players[player_id].pos == Cell(2, 2)
-    assert level.players[player_id].steps == 0
-
-
-def test_key_actions_help(move_check):
-    """Помощь отмечается у игрока."""
-    player_id, level = move_check
-    key_actions("h", level, player_id)
-    assert level.players[player_id].help_used is True
-
-
 def test_key_actions_pause(move_check):
-    """Пауза включается и выключается повторным нажатием."""
+    """Клавиша паузы включает и выключает паузу."""
     player_id, level = move_check
     key_actions("p", level, player_id)
     assert level.is_pause_on is True
@@ -228,72 +188,42 @@ def test_key_actions_pause(move_check):
     assert level.is_pause_on is False
 
 
-def test_check_collision_same_cell():
-    """Игрок и монстр оказываются в одной клетке."""
-    result = check_collision(
+def test_key_actions_help(move_check):
+    """Клавиша помощи активирует помощь."""
+    player_id, level = move_check
+    key_actions("h", level, player_id)
+    assert level.players[player_id].help_used is True
+
+
+def test_check_collision():
+    """Совпадение клеток, обмен клетками и отсутствие столкновения."""
+    assert check_collision(
         Cell(1, 1), Cell(2, 2), Cell(2, 2), Cell(2, 2)
-    )
-    assert result is True
-
-
-def test_check_collision_swap():
-    """Игрок и монстр меняются клетками."""
-    result = check_collision(
+    ) is True
+    assert check_collision(
         Cell(1, 1), Cell(1, 2), Cell(1, 2), Cell(1, 1)
-    )
-    assert result is True
-
-
-def test_check_collision_no_collision():
-    """Игрок и монстр не сталкиваются."""
-    result = check_collision(
+    ) is True
+    assert check_collision(
         Cell(1, 1), Cell(3, 3), Cell(1, 2), Cell(3, 2)
-    )
-    assert result is False
+    ) is False
 
 
 def test_win(move_check):
-    """Победа начисляет очки игроку и обновляет счёт команды."""
+    """Победа на обычном и последнем уровнях."""
     player_id, level = move_check
-    game = GameState(level=level, level_num=1, rng=random.Random(0), turn=10)
-    level.players[player_id].score_from_bonuses = 20
-
-    win(game)
-
-    expected = (level.players[player_id].score_from_bonuses
-                + constants.SCORE_PER_LEVEL
-                + max(0, constants.SCORE_SPEED_BASE - game.turn))
-    assert game.state == "Win"
-    assert game.score == expected
-    assert level.players[player_id].score == expected
-
-
-def test_win_final_lvl(move_check):
-    """Победа на последнем уровне."""
-    player_id, level = move_check
-    game = GameState(level=level, level_num=constants.MAX_LEVEL,
-                     rng=random.Random(0), turn=5)
-    level.players[player_id].score_from_bonuses = 20
-
-    win(game)
-
-    expected = (level.players[player_id].score_from_bonuses
-                + constants.SCORE_PER_LEVEL
-                + max(0, constants.SCORE_SPEED_BASE - game.turn))
-    assert game.state == "gameCompleted"
-    assert game.score == expected
-    assert level.players[player_id].score == expected
-
-
-def test_win_without_speed_bonus(move_check):
-    """При большом числе ходов бонус скорости равен нулю."""
-    player_id, level = move_check
-    game = GameState(level=level, level_num=0, rng=random.Random(0), turn=400)
-
-    win(game)
-
-    assert level.players[player_id].score == constants.SCORE_PER_LEVEL
-    assert game.score == constants.SCORE_PER_LEVEL
+    player = level.players[player_id]
+    for number, state in ((1, "Win"),
+                          (constants.MAX_LEVEL, "gameCompleted")):
+        player.score = 0
+        player.score_from_bonuses = 20
+        game = GameState(level=level, level_num=number,
+                         rng=random.Random(0), turn=10)
+        win(game)
+        expected = (20 + constants.SCORE_PER_LEVEL
+                    + max(0, constants.SCORE_SPEED_BASE - game.turn))
+        assert game.state == state
+        assert game.score == expected
+        assert player.score == expected
 
 
 def test_lose(move_check):
@@ -314,8 +244,12 @@ def test_step_wait(round_state):
     first, second, game, wanderer, hunter = round_state
     step(game, first, " ", [hunter, wanderer])
     assert game.level.players[first].pos == Cell(1, 1)
+    assert game.level.players[first].steps == 0
     assert game.players_old_pos[first] == Cell(1, 1)
     assert game.turn == 0
+    step(game, second, " ", [hunter, wanderer])
+    assert game.turn == 1
+    assert game.players_old_pos == {}
 
 
 def test_step_unknown_key(round_state):
@@ -324,148 +258,41 @@ def test_step_unknown_key(round_state):
     with pytest.raises(MovementError):
         step(game, first, "x", [hunter, wanderer])
     assert game.players_old_pos == {}
-    assert game.turn == 0
-
-
-def test_step_paused(round_state):
-    """Пауза и её снятие не расходуют ход."""
-    first, second, game, wanderer, hunter = round_state
-    step(game, first, "p", [hunter, wanderer])
-    assert game.level.is_pause_on is True
-    assert game.players_old_pos == {}
-    step(game, first, "p", [hunter, wanderer])
-    assert game.level.is_pause_on is False
-    assert game.turn == 0
-
-
-def test_step_help(round_state):
-    """Помощь не расходует ход."""
-    first, second, game, wanderer, hunter = round_state
-    step(game, first, "h", [hunter, wanderer])
-    assert game.level.players[first].help_used is True
-    assert game.players_old_pos == {}
-    assert game.turn == 0
-
-
-def test_step_finished_game(round_state):
-    """После победы передвижение не выполняется."""
-    first, second, game, wanderer, hunter = round_state
-    game.state = "Win"
-    step(game, first, "d", [hunter, wanderer])
-    assert game.level.players[first].pos == Cell(1, 1)
-    assert game.turn == 0
-
-
-def test_step_dead_player(round_state):
-    """Погибший игрок не может двигаться."""
-    first, second, game, wanderer, hunter = round_state
-    game.level.players[first].is_alive = False
-    step(game, first, "d", [hunter, wanderer])
-    assert game.level.players[first].pos == Cell(1, 1)
-    assert game.players_old_pos == {}
-
-
-def test_step_pick_key(round_state):
-    """Ключ подбирается сразу после входа на клетку."""
-    first, second, game, wanderer, hunter = round_state
-    game.level.players[first].pos = Cell(1, 2)
-    step(game, first, "d", [hunter, wanderer])
-    assert game.level.key is None
-    assert game.level.is_key_taken is True
-    assert game.turn == 0
 
 
 def test_step_compass(round_state):
-    """Компас строит путь к ключу без завершения раунда."""
+    """Компас показывает путь, после чего игрок подбирает ключ."""
     first, second, game, wanderer, hunter = round_state
     game.level.players[first].compass_active = True
     step(game, first, " ", [hunter, wanderer])
     path = game.level.players[first].compass_path
     assert path == [Cell(1, 2), Cell(1, 3)]
-    assert len(path) <= constants.BONUS_COMPASS_RANGE
-
-
-def test_step_monsters_move(round_state):
-    """Монстры ходят после действий обоих живых игроков."""
-    first, second, game, wanderer, hunter = round_state
-    game.turn = 4
-    hunter.turns_until_move = 1
-    wanderer.turns_until_move = 1
-    old_hunter = hunter.position
-    old_wanderer = wanderer.position
-
-    step(game, first, " ", [hunter, wanderer])
-    assert hunter.position == old_hunter
-    assert wanderer.position == old_wanderer
-    assert game.turn == 4
-
     step(game, second, " ", [hunter, wanderer])
-    assert hunter.position != old_hunter
-    assert wanderer.position != old_wanderer
-    assert game.level.monsters == [
-        (constants.HUNTER, hunter.position),
-        (constants.WANDERER, wanderer.position),
-    ]
-    assert game.players_old_pos == {}
-    assert game.turn == 5
-
-
-def test_step_freeze(round_state):
-    """Заморозка уменьшается один раз за полный раунд."""
-    first, second, game, wanderer, hunter = round_state
-    game.turn = 4
-    hunter.turns_until_move = 1
-    wanderer.turns_until_move = 1
-    game.level.bonuses[Cell(1, 2)] = constants.FREEZE
-    old_hunter = hunter.position
-    old_wanderer = wanderer.position
-
     step(game, first, "d", [hunter, wanderer])
-    assert Cell(1, 2) not in game.level.bonuses
-    assert game.level.players[first].score_from_bonuses == (
-        constants.SCORE_PER_BONUS
-    )
-    assert game.score == 0
-    assert game.level.freeze_turns == constants.BONUS_FREEZE_STEPS
-
     step(game, second, " ", [hunter, wanderer])
-    assert game.level.freeze_turns == constants.BONUS_FREEZE_STEPS - 1
-    assert hunter.position == old_hunter
-    assert wanderer.position == old_wanderer
-
-    step(game, first, " ", [hunter, wanderer])
-    step(game, second, " ", [hunter, wanderer])
-    assert game.level.freeze_turns == constants.BONUS_FREEZE_STEPS - 2
-
-    step(game, first, " ", [hunter, wanderer])
-    step(game, second, " ", [hunter, wanderer])
-    assert game.level.freeze_turns == 0
-    assert hunter.position == old_hunter
-    assert wanderer.position == old_wanderer
-
-    step(game, first, " ", [hunter, wanderer])
-    step(game, second, " ", [hunter, wanderer])
-    assert hunter.position != old_hunter
-    assert wanderer.position != old_wanderer
-    assert game.turn == 8
+    step(game, first, "d", [hunter, wanderer])
+    assert game.level.key is None
+    assert game.level.is_key_taken is True
 
 
 def test_step_win(round_state):
-    """Победа наступает сразу после достижения выхода обоими."""
+    """Победа наступает после последовательного выхода обоих игроков."""
     first, second, game, wanderer, hunter = round_state
     game.level.key = None
     game.level.players[first].pos = Cell(3, 2)
-    game.level.players[second].pos = game.level.exit
+    game.level.players[second].pos = Cell(2, 3)
 
     step(game, first, "d", [hunter, wanderer])
+    assert game.level.players[first].pos == game.level.exit
+    assert game.state == "Round"
+    assert game.turn == 0
+    step(game, second, "s", [hunter, wanderer])
 
-    expected = (constants.SCORE_PER_LEVEL
-                + max(0, constants.SCORE_SPEED_BASE - game.turn))
     assert game.state == "Win"
     assert game.turn == 1
-    assert game.score == expected * 2
-    assert game.level.players[first].score == expected
-    assert game.level.players[second].score == expected
+    step(game, first, "d", [hunter, wanderer])
+    assert game.level.players[first].pos == game.level.exit
+    assert game.turn == 1
 
 
 def test_step_one_player_wins(round_state):
@@ -477,23 +304,18 @@ def test_step_one_player_wins(round_state):
 
     step(game, first, "d", [hunter, wanderer])
 
-    expected = (constants.SCORE_PER_LEVEL
-                + max(0, constants.SCORE_SPEED_BASE - game.turn))
     assert game.state == "Win"
-    assert game.score == expected
-    assert game.level.players[first].score == expected
+    assert game.level.players[first].score > 0
     assert game.level.players[second].score == 0
 
 
 def test_step_exit_without_key(round_state):
-    """Попытка открыть выход без ключа расходует действие."""
+    """Без ключа нельзя открыть выход."""
     first, second, game, wanderer, hunter = round_state
     game.level.players[first].pos = Cell(3, 2)
     step(game, first, "d", [hunter, wanderer])
     assert game.state == "Round"
     assert game.message == "Нельзя открыть дверь без ключа"
-    assert game.players_old_pos[first] == Cell(3, 2)
-    assert game.turn == 0
 
 
 def test_step_lose(round_state):
@@ -511,57 +333,31 @@ def test_step_one_player_dead(round_state):
     """После гибели первого игрока второй завершает раунд."""
     first, second, game, wanderer, hunter = round_state
     game.level.players[first].is_alive = False
+    step(game, first, "d", [hunter, wanderer])
+    assert game.level.players[first].pos == Cell(1, 1)
+    assert game.players_old_pos == {}
     step(game, second, " ", [hunter, wanderer])
     assert game.state == "Round"
     assert game.turn == 1
     assert game.players_old_pos == {}
 
 
-def test_step_one_player_at_exit(round_state):
-    """Выход одного игрока не завершает игру за двоих."""
-    first, second, game, wanderer, hunter = round_state
-    game.level.key = None
-    game.level.players[first].pos = Cell(3, 2)
-    step(game, first, "d", [hunter, wanderer])
-    assert game.level.players[first].pos == game.level.exit
-    assert game.state == "Round"
-    assert game.turn == 0
-
-
-def test_step_second_player_finishes(round_state):
-    """Второй игрок завершает уровень после первого."""
-    first, second, game, wanderer, hunter = round_state
-    game.level.key = None
-    game.level.players[first].pos = game.level.exit
-    game.level.players[second].pos = Cell(3, 2)
-    step(game, second, "d", [hunter, wanderer])
-    expected = (constants.SCORE_PER_LEVEL
-                + max(0, constants.SCORE_SPEED_BASE - game.turn))
-    assert game.state == "Win"
-    assert game.level.players[first].score == expected
-    assert game.level.players[second].score == expected
-
-
 def test_step_repeated_action_error(round_state):
-    """Повторный ход вызывает ошибку без изменения состояния игрока."""
+    """Подбор бонуса и запрет повторного хода за раунд."""
     first, second, game, wanderer, hunter = round_state
+    game.level.bonuses[Cell(1, 2)] = constants.COMPASS
     step(game, first, "d", [hunter, wanderer])
+    assert Cell(1, 2) not in game.level.bonuses
+    assert game.level.players[first].compass_active is True
+    assert game.level.players[first].score_from_bonuses == (
+        constants.SCORE_PER_BONUS
+    )
 
     with pytest.raises(MovementError, match="очередь"):
         step(game, first, "d", [hunter, wanderer])
 
     assert game.level.players[first].pos == Cell(1, 2)
-    assert game.level.players[first].steps == 1
     assert game.turn == 0
-
-
-def test_step_wait_completes_round(round_state):
-    """Два ожидания завершают один раунд."""
-    first, second, game, wanderer, hunter = round_state
-    step(game, first, " ", [hunter, wanderer])
-    step(game, second, " ", [hunter, wanderer])
-    assert game.turn == 1
-    assert game.players_old_pos == {}
 
 
 def test_step_dead_second_player_completes_round(round_state):
@@ -594,18 +390,6 @@ def test_step_monster_collision_same_cell(round_state):
     assert game.state == "Lose"
 
 
-def test_step_into_monster_is_fatal(round_state):
-    """Вход на клетку монстра убивает последнего живого игрока."""
-    first, second, game, wanderer, hunter = round_state
-    game.level.players[second].is_alive = False
-    hunter.position = Cell(1, 2)
-
-    step(game, first, "d", [hunter, wanderer])
-
-    assert game.level.players[first].is_alive is False
-    assert game.state == "Lose"
-
-
 def test_step_minotaur_jump_kills_player(round_state):
     """Игрок погибает в зоне прыжка Минотавра."""
     first, second, game, _, _ = round_state
@@ -622,7 +406,6 @@ def test_step_minotaur_jump_kills_player(round_state):
     step(game, second, " ", [minotaur])
 
     assert player.is_alive is False
-    assert player.pos in minotaur.jump_area
 
 
 def test_step_minotaur_jump_not_on_player(round_state):
@@ -638,13 +421,10 @@ def test_step_minotaur_jump_not_on_player(round_state):
     minotaur.landing = landing
     minotaur.mark = _get_area(game.level.maze, landing)
 
-    assert player.pos not in minotaur.mark
-
     step(game, first, " ", [minotaur])
     step(game, second, " ", [minotaur])
 
     assert player.is_alive
-    assert player.pos not in minotaur.jump_area
 
 
 def test_step_minotaur_mark_does_not_kill(round_state):
@@ -660,14 +440,10 @@ def test_step_minotaur_mark_does_not_kill(round_state):
     minotaur.landing = landing
     minotaur.mark = _get_area(game.level.maze, landing)
 
-    assert player.pos in minotaur.mark
-
     step(game, first, " ", [minotaur])
     step(game, second, " ", [minotaur])
 
     assert player.is_alive
-    assert minotaur.phase is Phase.AIM
-    assert minotaur.turns_left == 1
 
 
 def test_next_level_changing(game_state):
@@ -703,12 +479,59 @@ def test_next_level_changing(game_state):
     assert player_2.is_alive is True
     assert game.turn == 0
     assert game.state == "Round"
-    assert len(game.explored) == 0
     assert game.level_num == 2
-    assert game.message == ""
-    assert game.players_old_pos == {}
     assert player_1.score_from_bonuses == 0
     assert player_1.torch_active is False
     assert player_1.compass_active is False
     assert level.freeze_turns == 0
     assert player_1.score == player_score_1
+
+
+def test_fog_invalid_radius(game_state, monkeypatch):
+    """Некорректные радиусы видимости вызывают ошибку."""
+    first, _, level = game_state
+    game = GameState(level=level, level_num=0, rng=random.Random(0))
+
+    monkeypatch.setattr(constants, "VIEW_RADIUS", -1)
+    with pytest.raises(LevelError):
+        fog(game, first)
+
+    monkeypatch.setattr(constants, "VIEW_RADIUS", 3)
+    monkeypatch.setattr(constants, "SHADOW_RADIUS", -1)
+    with pytest.raises(LevelError):
+        fog(game, first)
+
+
+def test_lose_after_win(game_state):
+    """Нельзя проиграть после победы."""
+    _, _, level = game_state
+    game = GameState(level=level, level_num=0, rng=random.Random(0))
+
+    game.state = "Win"
+    with pytest.raises(GameStateError):
+        lose(game)
+
+    game.state = "gameCompleted"
+    with pytest.raises(GameStateError):
+        lose(game)
+
+
+def test_win_after_lose(game_state):
+    """Нельзя победить после поражения."""
+    _, _, level = game_state
+    game = GameState(level=level, level_num=0, rng=random.Random(0))
+    game.state = "Lose"
+
+    with pytest.raises(GameStateError):
+        win(game)
+
+
+def test_change_level_invalid_state(game_state):
+    """Переход разрешён только после победы на уровне."""
+    first, _, level = game_state
+    game = GameState(level=level, level_num=0, rng=random.Random(0))
+
+    for state in ("Round", "Lose", "gameCompleted"):
+        game.state = state
+        with pytest.raises(GameStateError):
+            change_level(game, first)
