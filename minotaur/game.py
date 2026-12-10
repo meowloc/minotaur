@@ -215,7 +215,8 @@ def lose(game: GameState) -> None:
         GameStateError: Если уровень или игра уже пройдены.
     """
     if game.state in ["Win", "gameCompleted"]:
-        raise GameStateError("Поражение невозможно, вы уже прошли данный уровень!")
+        raise (GameStateError
+               ("Поражение невозможно, вы уже прошли данный уровень!"))
     game.state = "Lose"
     game.score = sum(player.score for player in game.level.players.values())
 
