@@ -30,15 +30,106 @@ def test_start_level_and_monsters():
     assert game.level_num == 2 and game.score == 150
 
 
-@pytest.mark.parametrize("keys,shown", [
-    (["down", "enter", "x", "esc"], main.NO_ONLINE),
-    (["down", "down", "down", "enter", "x", "esc"], "Справка"),
-])
-def test_main_menu_actions(keys, shown):
-    """Меню завершается кодом 0 и показывает заглушку или справку."""
+def test_main_menu_help():
+    """Пункт «Справка» открывает справку, выход даёт код 0."""
     console = make_console()
+    keys = ["down", "down", "down", "enter", "x", "esc"]
     assert main.main([], reader(keys), console) == 0
-    assert shown in console.file.getvalue()
+    assert "Справка" in console.file.getvalue()
+
+
+def test_main_menu_online_uses_server_option(monkeypatch):
+    """«Игра по сети» спрашивает ник и берёт адрес из --server."""
+    calls = []
+    monkeypatch.setattr(main, "online_session",
+                        lambda *args: calls.append(args[:2]))
+    keys = ["down", "enter", *"Аня", "enter", "enter", "esc"]
+    assert main.main(["--server", "example.org:99"], reader(keys),
+                     make_console()) == 0
+    assert calls == [("Аня", "example.org:99")]
+
+
+def test_parse_args_defaults_and_options(tmp_path):
+    """Параметры запуска: зерно, папка, файл уровня и сервер."""
+    args = main.parse_args([])
+    assert args.seed is None and args.level is None
+    assert args.server == main.DEFAULT_ADDRESS
+    args = main.parse_args(["--seed", "7", "--saves", str(tmp_path),
+                            "--level", "a.json", "--server", "h:1"])
+    assert (args.seed, args.saves, args.server) == (7, tmp_path, "h:1")
+    assert str(args.level) == "a.json"
+
+
+def test_parse_args_help(capsys):
+    """--help печатает все параметры и завершает разбор."""
+    with pytest.raises(SystemExit) as stop:
+        main.parse_args(["--help"])
+    assert stop.value.code == 0
+    out = capsys.readouterr().out
+    for option in ("--seed", "--saves", "--level", "--server"):
+        assert option in out
+
+
+@pytest.mark.parametrize("argv", [
+    ["--server", "host:99999"], ["--server", ""],
+])
+def test_main_rejects_bad_server(argv):
+    """Неверный адрес сервера: сообщение и код 2, без падения."""
+    console = make_console()
+    assert main.main(argv, reader([]), console) == 2
+    assert "Неверный адрес" in console.file.getvalue()
+
+
+def test_main_rejects_saves_file(tmp_path):
+    """Если --saves указывает на файл, игра сообщает об ошибке."""
+    file = tmp_path / "x"
+    file.write_text("1")
+    console = make_console()
+    assert main.main(["--saves", str(file)], reader([]), console) == 2
+    assert "не папка" in console.file.getvalue()
+
+
+def test_main_survives_unexpected_error(monkeypatch):
+    """Любая ошибка в пункте меню показывается, игра остаётся в меню."""
+    def boom(*args):
+        raise RuntimeError("сломалось")
+    monkeypatch.setattr(main, "run_menu_choice", boom)
+    console = make_console()
+    keys = ["enter", "x", "esc"]
+    assert main.main([], reader(keys), console) == 0
+    assert "сломалось" in console.file.getvalue()
+
+
+def test_play_level_file_bad_path(tmp_path):
+    """Неверный файл уровня даёт сообщение, а не падение."""
+    console = make_console()
+    main.play("Аня", 1, reader(["x"]), console, tmp_path / "нет.json")
+    assert "Не удалось построить уровень" in console.file.getvalue()
+
+
+def test_start_level_from_file(tmp_path):
+    """Уровень из файла берётся как есть, играет первый игрок."""
+    from minotaur.levels import save_level
+    game, _, _ = main.start_level(0, random.Random(1), "Аня")
+    path = tmp_path / "level.json"
+    save_level(game.level, path)
+    loaded_game, _, player_id = main.start_level(
+        0, random.Random(2), "Боб", level=main.load_level(path))
+    assert loaded_game.level.maze == game.level.maze
+    assert loaded_game.level.players[player_id].nick == "Боб"
+
+
+def test_minotaur_warning():
+    """Предупреждение появляется только пока Минотавр целится."""
+    from minotaur.custom_types import Cell
+    from minotaur.monsters import Minotaur, Phase
+    boss = Minotaur(Cell(1, 1))
+    assert main.minotaur_warning([boss]) == ""
+    boss.phase, boss.turns_left = Phase.AIM, 2
+    boss.mark = {Cell(2, 2)}
+    assert "через 2 хода" in main.minotaur_warning([boss])
+    boss.turns_left = 1
+    assert "следующего хода" in main.minotaur_warning([boss])
 
 
 @pytest.mark.parametrize("pressed,action", [
