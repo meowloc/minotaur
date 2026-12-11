@@ -145,3 +145,47 @@ def test_victory_and_credits_animate_without_changing_size():
     links = {sp.style.link for sp in render_credits().spans
              if not isinstance(sp.style, str)}
     assert {"https://meowloc.com", "https://infosecfamily.ru"} <= links
+
+
+def test_jump_warning_texts():
+    """Предупреждение о прыжке зависит от числа оставшихся ходов."""
+    from minotaur.custom_types import Cell
+    from minotaur.render import jump_warning
+    marks = {Cell(1, 1)}
+    assert jump_warning(set()) == ""
+    assert "целится" in jump_warning(marks)
+    assert "через 2 хода" in jump_warning(marks, 2)
+    assert "следующего хода" in jump_warning(marks, 1)
+
+
+def test_hud_shows_warning():
+    """Предупреждение рисуется в HUD, высота кадра не меняется."""
+    from minotaur.render import render_hud
+    game, player_id = make_game(), ME
+    plain = render_hud(game, player_id).plain
+    shown = render_hud(game, player_id, "ВНИМАНИЕ").plain
+    assert "ВНИМАНИЕ" in shown
+    assert plain.count("\n") == shown.count("\n")
+
+
+def test_spectator_watches_ally():
+    """Выбывший видит карту напарника и пометку «наблюдение»."""
+    from minotaur.custom_types import Cell, Player
+    from minotaur.render import find_ally, render_spectator
+    game, player_id = make_game(), ME
+    game.level.players["aaaaaa"] = Player(pos=Cell(1, 1), nick="Боб")
+    game.level.players[player_id].is_alive = False
+    assert find_ally(game, player_id) == "aaaaaa"
+    console = Console(file=io.StringIO(), force_terminal=False, width=100)
+    console.print(render_spectator(game, player_id))
+    out = console.file.getvalue()
+    assert "наблюдение" in out and "Боб" in out
+    assert "наблюдаете" not in game.message
+
+
+def test_spectator_without_ally_falls_back():
+    """Если смотреть не на кого, рисуется обычный кадр игрока."""
+    from minotaur.render import find_ally, render_spectator
+    game, player_id = make_game(), ME
+    assert find_ally(game, player_id) is None
+    assert render_spectator(game, player_id) is not None

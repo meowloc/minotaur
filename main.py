@@ -3,22 +3,26 @@
 import argparse
 import random
 from collections.abc import Callable
+from pathlib import Path
 
 from rich.console import Console
 from rich.text import Text
 
 from minotaur import constants
-from minotaur.custom_types import Cell, Player
+from minotaur.custom_types import Cell, Level, Player
 from minotaur.exceptions import MinotaurError, MovementError
 from minotaur.game import GameState, fog, lose, step
-from minotaur.levels import generate_level
+from minotaur.levels import generate_level, load_level
 from minotaur.menus import (
     MainChoice, PauseChoice, ask_text, main_menu, pause_menu, read_key,
-    show_animated, show_error, show_screen, validate_nick,
+    show_animated, show_error, show_screen, validate_address, validate_nick,
 )
-from minotaur.monsters import Hunter, Minotaur, Monster, Wanderer
+from minotaur.monsters import Hunter, Minotaur, Monster, Phase, Wanderer
+from minotaur.netplay import DEFAULT_ADDRESS, online_session
+from minotaur.savegame import has_save, load_game, save_game
 from minotaur.render import (
-    draw, render_credits, render_end, render_help, render_screen,
+    draw, jump_warning, render_credits, render_end, render_help,
+    render_screen,
 )
 
 MONSTER_TYPES = {
@@ -35,10 +39,14 @@ HELP_KEY = "h"
 DEBUG_NICK = "op"
 DEBUG_KEY = ":"
 DEBUG_HELP = "Отладка (:): level N, key, tp, next, win, lose, god, nc"
-NO_ONLINE = "Игра по сети в этой версии пока недоступна."
-NO_SAVE = "Сохранение партии в этой версии пока недоступно."
+SAVED = "Партия сохранена."
+NO_SAVE_FOUND = "Сохранение не найдено."
 LEVEL_DONE = "Уровень пройден! Очки: {score}.\n"
 BUILD_FAILED = "Не удалось построить уровень: {error}"
+UNEXPECTED = "Непредвиденная ошибка: {error}. Игра продолжается."
+BAD_SERVER = "Неверный адрес сервера: {error}"
+BAD_SAVES = "Папка сохранений недоступна: {error}"
+DEFAULT_SAVES = "saves"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -48,11 +56,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         argv: Аргументы без имени программы; по умолчанию из ``sys.argv``.
 
     Returns:
-        Разобранные аргументы: ``seed`` — зерно генерации или None.
+        Разобранные аргументы: ``seed`` (зерно генерации или None),
+        ``saves`` (папка сохранений), ``level`` (файл уровня или None),
+        ``server`` (адрес сервера ``host[:port]``).
     """
-    parser = argparse.ArgumentParser(description="Минотавр")
+    parser = argparse.ArgumentParser(
+        prog="main.py", description="Минотавр: консольная игра-лабиринт.")
     parser.add_argument("--seed", type=int, default=None,
                         help="зерно генерации: те же лабиринты")
+    parser.add_argument("--saves", type=Path, default=Path(DEFAULT_SAVES),
+                        metavar="ПАПКА",
+                        help="папка сохранений (по умолчанию: %(default)s)")
+    parser.add_argument("--level", type=Path, default=None, metavar="ФАЙЛ",
+                        help="сыграть уровень из JSON-файла "
+                             "вместо случайного")
+    parser.add_argument("--server", default=DEFAULT_ADDRESS,
+                        metavar="АДРЕС",
+                        help="сервер сетевой игры host[:port] "
+                             "(по умолчанию: %(default)s)")
     return parser.parse_args(argv)
 
 
@@ -70,7 +91,8 @@ def make_monsters(game: GameState) -> list[Monster]:
 
 
 def start_level(level_num: int, rng: random.Random, nick: str,
-                score: int = 0) -> tuple[GameState, list[Monster], str]:
+                score: int = 0, level: Level | None = None
+                ) -> tuple[GameState, list[Monster], str]:
     """Генерирует уровень и готовит его к игре.
 
     Args:
@@ -78,6 +100,8 @@ def start_level(level_num: int, rng: random.Random, nick: str,
         rng: Общий генератор случайных чисел.
         nick: Ник игрока.
         score: Очки, набранные на прошлых уровнях.
+        level: Готовый уровень из файла; тогда он не генерируется, и
+            за него играет первый игрок файла.
 
     Returns:
         Состояние игры, монстры и ID игрока.
@@ -85,8 +109,13 @@ def start_level(level_num: int, rng: random.Random, nick: str,
     Raises:
         MinotaurError: Не удалось построить уровень.
     """
-    player = Player(nick=nick, pos=Cell(0, 0), score=score)
-    level = generate_level(level_num, rng, player)
+    if level is None:
+        player = Player(nick=nick, pos=Cell(0, 0), score=score)
+        level = generate_level(level_num, rng, player)
+    else:
+        first_id = next(iter(level.players))
+        level.players = {first_id: level.players[first_id]}
+        level.players[first_id].nick = nick
     game = GameState(level=level, level_num=level_num, rng=rng, score=score)
     player_id = next(iter(level.players))
     fog(game, player_id)
@@ -107,6 +136,23 @@ def jump_marks(monsters: list[Monster]) -> set[Cell]:
         if isinstance(monster, Minotaur):
             marks |= monster.mark
     return marks
+
+
+def minotaur_warning(monsters: list[Monster]) -> str:
+    """Составляет предупреждение, если Минотавр целится.
+
+    Args:
+        monsters: Монстры уровня.
+
+    Returns:
+        Текст для строки состояния или пустая строка.
+    """
+    aiming = [monster for monster in monsters
+              if isinstance(monster, Minotaur) and monster.phase is Phase.AIM]
+    if not aiming:
+        return ""
+    return jump_warning(jump_marks(monsters),
+                        min(monster.turns_left for monster in aiming))
 
 
 def debug_command(text: str, game: GameState, monsters: list[Monster],
@@ -204,25 +250,35 @@ def carve_wall(game: GameState, player_id: str, pressed: str) -> None:
         maze[row][col] = constants.FILE_AIR
 
 
-def handle_pause(key_reader: Callable[[], str], console: Console) -> bool:
+def handle_pause(key_reader: Callable[[], str], console: Console,
+                 game: GameState, saves: Path) -> bool:
     """Показывает меню паузы и выполняет выбранное действие.
 
     Args:
         key_reader: Функция чтения клавиши.
         console: Консоль rich.
+        game: Состояние игры, которое сохраняется по пункту «Сохранить».
+        saves: Папка сохранений.
 
     Returns:
         True, если нужно выйти из партии в главное меню.
     """
     choice = pause_menu(key_reader, console)
     if choice is PauseChoice.SAVE:
-        show_error(NO_SAVE, console, key_reader)
+        try:
+            save_game(game, saves)
+            game.message = SAVED
+        except MinotaurError as error:
+            show_error(str(error), console, key_reader)
     return choice is PauseChoice.MENU
 
 
 def play(nick: str, seed: int | None,
          key_reader: Callable[[], str] = read_key,
-         console: Console | None = None) -> None:
+         console: Console | None = None,
+         level_path: Path | None = None,
+         saves: Path = Path(DEFAULT_SAVES),
+         resume: bool = False) -> None:
     """Играет партию с первого уровня до победы, проигрыша или выхода.
 
     Args:
@@ -230,23 +286,36 @@ def play(nick: str, seed: int | None,
         seed: Зерно генерации или None для случайного.
         key_reader: Функция чтения клавиши.
         console: Консоль rich; по умолчанию создаётся новая.
+        level_path: JSON-файл уровня: сыграть только его.
+        saves: Папка сохранений.
+        resume: Продолжить сохранённую партию вместо новой.
     """
     console = console or Console()
     rng = random.Random(seed)
     debug = {"god": False, "noclip": False}
     try:
-        game, monsters, player_id = start_level(0, rng, nick)
+        if resume:
+            game = load_game(saves, rng)
+            monsters = make_monsters(game)
+            player_id = next(iter(game.level.players))
+            nick = game.level.players[player_id].nick or nick
+            fog(game, player_id)
+        else:
+            loaded = load_level(level_path) if level_path else None
+            game, monsters, player_id = start_level(
+                0, rng, nick, level=loaded)
     except MinotaurError as error:
         show_error(BUILD_FAILED.format(error=error), console, key_reader)
         return
     if nick == DEBUG_NICK:
         game.message = DEBUG_HELP
     while True:
-        draw(render_screen(game, player_id, jump_marks(monsters)), console)
+        draw(render_screen(game, player_id, jump_marks(monsters),
+                           minotaur_warning(monsters)), console)
         pressed = key_reader().lower()
         pressed = KEY_ALIASES.get(pressed, pressed)
         if pressed in PAUSE_KEYS:
-            if handle_pause(key_reader, console):
+            if handle_pause(key_reader, console, game, saves):
                 return
             continue
         if pressed == HELP_KEY:
@@ -275,6 +344,10 @@ def play(nick: str, seed: int | None,
             return
         if game.state != "Win":
             continue
+        if level_path is not None:
+            show_screen(Text(LEVEL_DONE.format(score=game.score)),
+                        key_reader, console)
+            return
         if game.level_num == constants.MAX_LEVEL - 1:
             show_animated(lambda n: render_end(game, True, n), key_reader,
                           console)
@@ -291,10 +364,77 @@ def play(nick: str, seed: int | None,
             return
 
 
+def check_address(text: str) -> str | None:
+    """Проверяет адрес сервера; пустая строка значит «по умолчанию».
+
+    Args:
+        text: Введённый адрес.
+
+    Returns:
+        Текст ошибки или None, если адрес годится.
+    """
+    return validate_address(text) if text else None
+
+
+def run_menu_choice(choice: MainChoice, args: argparse.Namespace,
+                    key_reader: Callable[[], str], console: Console) -> None:
+    """Выполняет выбранный пункт главного меню.
+
+    Args:
+        choice: Выбранный пункт (кроме выхода).
+        args: Аргументы командной строки.
+        key_reader: Функция чтения клавиши.
+        console: Консоль rich.
+    """
+    if choice is MainChoice.HELP:
+        show_screen(render_help(), key_reader, console)
+        return
+    if choice is MainChoice.ONLINE:
+        nick = ask_text("Ваш ник: ", validate_nick, key_reader, console)
+        if nick is None:
+            return
+        address = ask_text(f"Сервер ({args.server}): ", check_address,
+                           key_reader, console)
+        if address is not None:
+            online_session(nick, address or args.server, key_reader, console)
+        return
+    if choice is MainChoice.CONTINUE:
+        if has_save(args.saves):
+            play("", args.seed, key_reader, console, None, args.saves, True)
+        else:
+            show_error(NO_SAVE_FOUND, console, key_reader)
+        return
+    if choice is MainChoice.NEW:
+        nick = ask_text("Ваш ник: ", validate_nick, key_reader, console)
+        if nick is not None:
+            play(nick, args.seed, key_reader, console, args.level,
+                 args.saves)
+
+
+def check_args(args: argparse.Namespace) -> str | None:
+    """Проверяет параметры запуска, не требующие сети.
+
+    Args:
+        args: Аргументы командной строки.
+
+    Returns:
+        Сообщение об ошибке или None, если всё в порядке.
+    """
+    error = validate_address(args.server)
+    if error:
+        return BAD_SERVER.format(error=error)
+    if args.saves.exists() and not args.saves.is_dir():
+        return BAD_SAVES.format(error=f"{args.saves} не папка")
+    return None
+
+
 def main(argv: list[str] | None = None,
          key_reader: Callable[[], str] = read_key,
          console: Console | None = None) -> int:
     """Показывает главное меню и запускает выбранное действие.
+
+    Ошибки не роняют игру: каждая показывается понятным сообщением, и
+    игрок возвращается в главное меню.
 
     Args:
         argv: Аргументы командной строки.
@@ -302,24 +442,26 @@ def main(argv: list[str] | None = None,
         console: Консоль rich; по умолчанию создаётся новая.
 
     Returns:
-        Код завершения программы.
+        Код завершения программы: 0, 2 при неверных параметрах запуска.
     """
     args = parse_args(argv)
     console = console or Console()
+    problem = check_args(args)
+    if problem:
+        console.print(problem)
+        return 2
     try:
         while True:
-            choice = main_menu(False, key_reader, console)
+            choice = main_menu(has_save(args.saves), key_reader, console)
             if choice is MainChoice.EXIT:
                 return 0
-            if choice is MainChoice.NEW:
-                nick = ask_text("Ваш ник: ", validate_nick, key_reader,
-                                console)
-                if nick is not None:
-                    play(nick, args.seed, key_reader, console)
-            elif choice is MainChoice.HELP:
-                show_screen(render_help(), key_reader, console)
-            elif choice is MainChoice.ONLINE:
-                show_error(NO_ONLINE, console, key_reader)
+            try:
+                run_menu_choice(choice, args, key_reader, console)
+            except (MinotaurError, OSError, ValueError, EOFError) as error:
+                show_error(str(error), console, key_reader)
+            except Exception as error:  # noqa: BLE001 - последний рубеж
+                show_error(UNEXPECTED.format(error=error), console,
+                           key_reader)
     except KeyboardInterrupt:
         return 0
 

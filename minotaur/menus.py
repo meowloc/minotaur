@@ -1,5 +1,8 @@
 """Экраны и меню для консольной игры «Минотавр»."""
 
+import os
+import select
+import sys
 import time
 from collections.abc import Callable, Collection
 from contextlib import nullcontext
@@ -72,6 +75,50 @@ def read_key() -> str:
     if pressed == key.CTRL_C:
         raise KeyboardInterrupt
     return names.get(pressed, pressed)
+
+
+def key_ready(timeout: float) -> bool:
+    """Ждёт нажатия клавиши не дольше ``timeout`` секунд.
+
+    Args:
+        timeout: Сколько секунд ждать.
+
+    Returns:
+        True, если клавиша уже нажата и ``readkey`` не заблокируется.
+    """
+    if os.name == "nt":
+        import msvcrt
+        deadline = time.monotonic() + timeout
+        while not msvcrt.kbhit():
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
+        return True
+    try:
+        return bool(select.select([sys.stdin], [], [], timeout)[0])
+    except (OSError, ValueError):
+        return True
+
+
+def poll_key(key_reader: Callable[[], str] = read_key,
+             timeout: float = 0.2) -> str | None:
+    """Читает клавишу, но не ждёт её дольше ``timeout`` секунд.
+
+    Нужна экранам, которые обновляются сами (лобби, чужой ход): пока игрок
+    молчит, они перерисовываются по данным сервера. Подменённый в тестах
+    ``key_reader`` вызывается сразу; пустая строка означает «ничего не
+    нажато».
+
+    Args:
+        key_reader: Функция чтения клавиши.
+        timeout: Сколько секунд ждать нажатия.
+
+    Returns:
+        Имя клавиши или None, если за это время ничего не нажали.
+    """
+    if key_reader is read_key and not key_ready(timeout):
+        return None
+    return key_reader() or None
 
 
 def render_menu(title: str, items: list[str], selected: int,
