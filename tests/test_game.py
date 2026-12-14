@@ -195,6 +195,13 @@ def test_key_actions_help(move_check):
     assert level.players[player_id].help_used is True
 
 
+def test_key_actions_unknown_key(game_state):
+    """Неизвестная клавиша вызывает ошибку."""
+    first, _, level = game_state
+    with pytest.raises(MovementError):
+        key_actions("x", level, first)
+
+
 def test_check_collision():
     """Совпадение клеток, обмен клетками и отсутствие столкновения."""
     assert check_collision(
@@ -249,14 +256,6 @@ def test_step_wait(round_state):
     assert game.turn == 0
     step(game, second, " ", [hunter, wanderer])
     assert game.turn == 1
-    assert game.players_old_pos == {}
-
-
-def test_step_unknown_key(round_state):
-    """Неизвестная клавиша не записывает действие."""
-    first, second, game, wanderer, hunter = round_state
-    with pytest.raises(MovementError):
-        step(game, first, "x", [hunter, wanderer])
     assert game.players_old_pos == {}
 
 
