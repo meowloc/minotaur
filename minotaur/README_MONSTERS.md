@@ -1,4 +1,4 @@
-# 👾 Монстры и поиск пути
+# <img src="../docs/icons/monsters.svg" width="24" height="24" alt=""> Монстры и поиск пути
 
 🇬🇧 [English version](README_MONSTERS.en.md)
 

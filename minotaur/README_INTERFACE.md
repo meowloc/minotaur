@@ -1,4 +1,4 @@
-# 🖥️ Интерфейс: запуск, меню, отрисовка и сетевая игра
+# <img src="../docs/icons/interface.svg" width="24" height="24" alt=""> Интерфейс: запуск, меню, отрисовка и сетевая игра
 
 🇬🇧 [English version](README_INTERFACE.en.md)
 
