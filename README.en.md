@@ -111,9 +111,9 @@ flowchart LR
     WORLD["<b>WORLD AND MONSTERS</b><br/>────────────────────<br/>levels: levels<br/>generator: maze<br/>monsters: monsters<br/>pathfinding: BFS<br/>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]:::layer
     BASE["<b>COMMON BASE</b><br/>────────────────────<br/>constants<br/>custom_types<br/>exceptions<br/>&nbsp;<br/>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]:::layer
 
-    UI ==>|uses| LOGIC
-    LOGIC ==>|uses| WORLD
-    WORLD ==>|relies on| BASE
+    UI ==> LOGIC
+    LOGIC ==> WORLD
+    WORLD ==> BASE
 
     classDef layer fill:#8a93a81f,stroke:#8a93a8,stroke-width:2px
     linkStyle default stroke:#8a93a8,stroke-width:2.5px
@@ -141,10 +141,9 @@ CI runs the same checks on every pull request.
 
 ### Contributing and feedback
 
-This is a student project, so we will most likely not develop it further. We
-recommend cloning the repository and making any changes you like in your copy.
-We will probably look at [issues](https://github.com/meowloc/minotaur/issues),
-but not often.
+This is a student project that we will hardly develop further: clone it and
+change anything you like. We will look at
+[issues](https://github.com/meowloc/minotaur/issues), but not often.
 
 The team's branch and pull request rules: [`docs/repository-guide.md`](docs/repository-guide.md)
 (in Russian).
@@ -166,15 +165,7 @@ input).
 
 ## License
 
-The project is released under the [MIT](LICENSE) license, © 2026 The Minotaur
-Contributors. You are free to use, modify and distribute the code, including in
-commercial projects, on one condition: keep the license text and the copyright
-notice. The software is provided "as is", without warranty, and the authors are
-not liable for the consequences of using it.
-
-We stand for openness and honesty. We ask you to keep the `CREDITS`
-(`minotaur/render.py`) as they are, adding your own names if you wish. That said,
-nothing is forbidden: you are free to change the credits and to make any other
-changes to the code.
-
-The dependencies (`rich`, `readchar` and others) have their own licenses.
+[MIT](LICENSE), © 2026 The Minotaur Contributors. You are free to use, modify
+and distribute the code as long as you keep the license text. There is no
+warranty. The dependencies (`rich`, `readchar` and others) have their own
+licenses.

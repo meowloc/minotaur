@@ -101,7 +101,7 @@ python main.py
 ## Архитектура
 
 Верхний слой пользуется нижним, а все слои опираются на общую основу. Кто
-за какие модули отвечает, написано в разделе [«Команда»](#команда).
+за какие модули отвечает, описано в разделе [«Команда»](#команда).
 
 ```mermaid
 flowchart LR
@@ -110,9 +110,9 @@ flowchart LR
     WORLD["<b>МИР И МОНСТРЫ</b><br/>────────────────────<br/>levels: уровни<br/>generator: лабиринт<br/>monsters: монстры<br/>pathfinding: BFS<br/>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]:::layer
     BASE["<b>ОБЩАЯ ОСНОВА</b><br/>────────────────────<br/>constants<br/>custom_types<br/>exceptions<br/>&nbsp;<br/>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]:::layer
 
-    UI ==>|использует| LOGIC
-    LOGIC ==>|использует| WORLD
-    WORLD ==>|опирается на| BASE
+    UI ==> LOGIC
+    LOGIC ==> WORLD
+    WORLD ==> BASE
 
     classDef layer fill:#8a93a81f,stroke:#8a93a8,stroke-width:2px
     linkStyle default stroke:#8a93a8,stroke-width:2.5px
@@ -140,10 +140,9 @@ flake8 main.py minotaur tests
 
 ### Участие и обратная связь
 
-Проект учебный, поэтому развивать его дальше мы, скорее всего, не будем.
-Рекомендуем клонировать репозиторий и вносить в свою копию любые изменения,
-какие только захотите. [Issues](https://github.com/meowloc/minotaur/issues) мы,
-вероятно, посмотрим, но нечасто.
+Проект учебный, и развивать его дальше мы вряд ли будем: клонируйте и меняйте
+что угодно. [Issues](https://github.com/meowloc/minotaur/issues) посмотрим, но
+нечасто.
 
 Правила веток и pull request для команды: [`docs/repository-guide.md`](docs/repository-guide.md).
 
@@ -164,15 +163,6 @@ flake8 main.py minotaur tests
 
 ## Лицензия
 
-Проект распространяется под лицензией [MIT](LICENSE), © 2026 The Minotaur
-Contributors. Код можно свободно использовать, изменять и распространять, в том
-числе в коммерческих проектах, при одном условии: сохранить текст лицензии и
-уведомление об авторских правах. Программа предоставляется «как есть», без
-гарантий, авторы не отвечают за последствия её использования.
-
-Мы придерживаемся принципов открытости и честности. Просим сохранять титры
-`CREDITS` (`minotaur/render.py`) в их нынешнем виде, при желании дополняя их
-своими именами. Однако мы ничего не запрещаем: вы вправе изменять титры и вносить
-в код любые другие правки.
-
-Зависимости (`rich`, `readchar` и другие) имеют собственные лицензии.
+[MIT](LICENSE), © 2026 The Minotaur Contributors. Код можно свободно
+использовать, менять и распространять, сохранив текст лицензии. Гарантий нет.
+У зависимостей (`rich`, `readchar` и других) свои лицензии.
