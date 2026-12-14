@@ -97,6 +97,6 @@ constants.SCORE_PER_LEVEL + max(0, constants.SCORE_SPEED_BASE - game.turn) + pla
 
 - `MovementError` — unknown key, movement into a wall or a partner outside the exit, repeated action in the same round.
 - `LevelError` — unknown bonus or invalid visibility radius.
-- `GameStateError` — victory after defeat, defeat after victory or level transition without a win.
+- `GameStateError` — victory after defeat, when all players dead, defeat after victory or level transition without a `Win` state.
 
 `tests/test_game.py` contains 33 tests. They cover movement, bonuses, visibility, controls, collisions, victory and defeat, rounds, the Minotaur's jump and level transitions. Functions with explicit exceptions have negative tests; `check_collision` also has a check for a `False` result.
