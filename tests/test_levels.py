@@ -5,6 +5,7 @@ import random
 
 import pytest
 
+from minotaur.constants import MAX_LEVEL, MINOTAUR
 from minotaur.custom_types import Cell, Level, Player
 from minotaur.exceptions import LevelError, PlaceError
 from minotaur.levels import generate_level, is_player_id, load_level
@@ -100,6 +101,21 @@ def test_generate_online_level_without_second_nick():
     host = Player(pos=Cell(1, 1), nick="Max", is_connected=True)
     with pytest.raises(PlaceError, match="нужен ник"):
         generate_level(0, player=host)
+
+
+def test_minotaur_on_last_level(tmp_path):
+    """Минотавр есть только на последней карте и сохраняется в JSON."""
+    for number in range(MAX_LEVEL):
+        level = generate_level(number, random.Random(0))
+        symbols = [symbol for symbol, position in level.monsters]
+        if number == MAX_LEVEL - 1:
+            assert symbols.count(MINOTAUR) == 1
+        else:
+            assert MINOTAUR not in symbols
+
+    path = tmp_path / "level.json"
+    save_level(level, path)
+    assert load_level(path).monsters == level.monsters
 
 
 def test_save_level(tmp_path):
