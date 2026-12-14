@@ -20,6 +20,11 @@ from minotaur.custom_types import Cell, Maze
 from minotaur.game import GameState
 
 TURN_FORMS = ("ход", "хода", "ходов")
+JUMP_WARNING_PLAIN = "Минотавр целится! Уйдите из области «!»"
+JUMP_WARNING_NEXT = ("Минотавр прыгнет после вашего следующего хода! "
+                     "Уйдите из области «!»")
+JUMP_WARNING_LATER = "Минотавр прыгнет через {turns}. Уйдите из области «!»"
+SPECTATOR_NOTE = "Вы выбыли и наблюдаете за напарником: {nick}"
 MONSTER_COLORS = {
     constants.HUNTER: "hunter",
     constants.WANDERER: "wanderer",
@@ -272,12 +277,35 @@ def render_map(game: GameState, player_id: str,
     return text
 
 
-def render_hud(game: GameState, player_id: str) -> Text:
+def jump_warning(marks: Collection[Cell],
+                 turns_left: int | None = None) -> str:
+    """Составляет предупреждение о прыжке Минотавра.
+
+    Args:
+        marks: Клетки метки прыжка; пусто, если Минотавр не целится.
+        turns_left: Сколько ходов монстров осталось до прыжка или None,
+            если число неизвестно (например, в сетевой игре).
+
+    Returns:
+        Текст предупреждения или пустая строка, если метки нет.
+    """
+    if not marks:
+        return ""
+    if turns_left is None:
+        return JUMP_WARNING_PLAIN
+    if turns_left <= 1:
+        return JUMP_WARNING_NEXT
+    return JUMP_WARNING_LATER.format(turns=plural(turns_left, TURN_FORMS))
+
+
+def render_hud(game: GameState, player_id: str,
+               warning: str = "") -> Text:
     """Собирает строки состояния: уровень, очки, ключ и бонусы.
 
     Args:
         game: Состояние игры.
         player_id: ID игрока, для которого рисуется HUD.
+        warning: Предупреждение под сообщением (прыжок Минотавра).
 
     Returns:
         Многострочный текст HUD.
@@ -303,24 +331,26 @@ def render_hud(game: GameState, player_id: str) -> Text:
     # Строка сообщения есть всегда, пусть и пустая: высота кадра постоянна,
     # и карта не прыгает по вертикали, когда сообщение появляется.
     text.append(f"\n{game.message}", style=constants.PALETTE["key"])
+    text.append(f"\n{warning}", style=f"bold {constants.PALETTE['jump']}")
     return text
 
 
 def render_frame(game: GameState, player_id: str,
-                 marks: Collection[Cell] = ()) -> Text:
+                 marks: Collection[Cell] = (), warning: str = "") -> Text:
     """Собирает кадр: карта, HUD и подсказка по клавишам.
 
     Args:
         game: Состояние игры.
         player_id: ID игрока, для которого рисуется кадр.
         marks: Клетки метки прыжка Минотавра.
+        warning: Предупреждение о прыжке Минотавра.
 
     Returns:
         Готовый кадр.
     """
     frame = render_map(game, player_id, marks)
     frame.append("\n")
-    frame.append_text(render_hud(game, player_id))
+    frame.append_text(render_hud(game, player_id, warning))
     frame.append("\n\n")
     frame.append(KEY_HINT, style=constants.PALETTE["muted"])
     return frame
@@ -348,20 +378,23 @@ def boxed(content: RenderableType, title: str | None = None,
 
 
 def render_screen(game: GameState, player_id: str,
-                  marks: Collection[Cell] = ()) -> Group:
+                  marks: Collection[Cell] = (), warning: str = "",
+                  title: str = TITLE) -> Group:
     """Собирает красивый кадр: карта и HUD в рамке, подсказка под ней.
 
     Args:
         game: Состояние игры.
         player_id: ID игрока, для которого рисуется кадр.
         marks: Клетки метки прыжка Минотавра.
+        warning: Предупреждение о прыжке Минотавра.
+        title: Заголовок на верхней границе рамки.
 
     Returns:
         Рамка с картой и строками состояния и под ней подсказка клавиш.
     """
     map_text = render_map(game, player_id, marks)
     map_text.rstrip()
-    hud = render_hud(game, player_id)
+    hud = render_hud(game, player_id, warning)
     hud.justify = "center"
     rows = map_text.split("\n")
     width = max(FRAME_MIN_WIDTH,
@@ -370,12 +403,60 @@ def render_screen(game: GameState, player_id: str,
     # Карту центрируем сами: rich обрезает пробелы в конце строк с туманом.
     pad = " " * ((width - max(row.cell_len for row in rows)) // 2)
     centered = Text("\n").join(Text(pad) + row for row in rows)
-    panel = boxed(Group(centered, Text(), hud), TITLE)
+    panel = boxed(Group(centered, Text(), hud), title)
     panel.width = width + 2 * FRAME_PADDING[1] + 2
     panel.expand = True
     indent = " " * ((panel.width - cell_len(KEY_HINT)) // 2)
     hint = Text(indent + KEY_HINT, style=constants.PALETTE["muted"])
     return Group(panel, Text(), hint)
+
+
+def find_ally(game: GameState, player_id: str) -> str | None:
+    """Ищет напарника, за которым можно наблюдать.
+
+    Args:
+        game: Состояние игры.
+        player_id: ID игрока, который выбыл.
+
+    Returns:
+        ID живого напарника, который ещё на карте, или None.
+    """
+    escaped = getattr(game, "escaped", [])
+    for other_id, other in game.level.players.items():
+        if other_id != player_id and other.is_alive and (
+                other_id not in escaped):
+            return other_id
+    return None
+
+
+def render_spectator(game: GameState, player_id: str,
+                     marks: Collection[Cell] = (),
+                     warning: str = "") -> Group:
+    """Собирает экран наблюдения для выбывшего игрока.
+
+    Игрок видит карту глазами напарника: ту же область света и тени.
+    Если смотреть не на кого, рисуется обычный кадр самого игрока.
+
+    Args:
+        game: Состояние игры.
+        player_id: ID выбывшего игрока.
+        marks: Клетки метки прыжка Минотавра.
+        warning: Предупреждение о прыжке Минотавра.
+
+    Returns:
+        Рамка с картой напарника и пометкой «наблюдение».
+    """
+    ally_id = find_ally(game, player_id)
+    if ally_id is None:
+        return render_screen(game, player_id, marks, warning)
+    nick = game.level.players[ally_id].nick or "напарник"
+    saved = game.message
+    game.message = SPECTATOR_NOTE.format(nick=nick)
+    try:
+        return render_screen(game, ally_id, marks, warning,
+                             title=f"{TITLE} · наблюдение")
+    finally:
+        game.message = saved
 
 
 def cursed_title(frame: int) -> Text:
