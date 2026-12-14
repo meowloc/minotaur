@@ -149,7 +149,7 @@ def place_objects(level: Level, level_num, rng=None):
                 and cell not in exit_paths):
             monster_cells.append(cell)
 
-    monster_count = hunters + wanderers
+    monster_count = hunters + wanderers + minotaur
     if len(monster_cells) < monster_count:
         raise PlaceError("Недостаточно клеток для монстров.")
     if len(free_cells) < monster_count + bonus_count + 1:
@@ -166,6 +166,7 @@ def place_objects(level: Level, level_num, rng=None):
         monster_cells.remove(level.key)
 
     symbols = [constants.HUNTER] * hunters + [constants.WANDERER] * wanderers
+    symbols += [constants.MINOTAUR] * minotaur
     for symbol in symbols:
         cell = rng.choice(monster_cells)
         level.monsters.append((symbol, cell))
@@ -337,7 +338,8 @@ def validate_level(source):
                 or type(data['bonuses']) is not list):
             raise LevelError('Монстры и бонусы должны быть списками.')
         for symbol, position in data['monsters']:
-            if symbol not in (constants.HUNTER, constants.WANDERER):
+            if symbol not in (constants.HUNTER, constants.WANDERER,
+                              constants.MINOTAUR):
                 raise LevelError('Неизвестный тип монстра.')
             objects.append(('монстра', position))
         for position, symbol in data['bonuses']:
