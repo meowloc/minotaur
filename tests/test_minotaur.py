@@ -24,15 +24,18 @@ SPLIT = [
 
 @pytest.fixture
 def minotaur():
+    """Минотавр у левой стены открытой комнаты."""
     return Minotaur(Cell(4, 1))
 
 
 def make_players(*positions, alive=True):
+    """Создаёт игроков в указанных клетках."""
     return {f"00000{number}": Player(pos=pos, is_alive=alive)
             for number, pos in enumerate(positions, start=1)}
 
 
 def run(minotaur, players, turns, maze=ROOM, freeze=False):
+    """Делает ``turns`` ходов Минотавра."""
     for turn in range(turns):
         minotaur.tick(maze, players, turn, random.Random(0), freeze)
 
@@ -48,6 +51,7 @@ def test_aim_marks_area_around_player(minotaur):
 
 
 def test_aim_chooses_nearest_player(minotaur):
+    """Из двух игроков метка ставится у ближайшего."""
     players = make_players(Cell(4, 10), Cell(2, 3))
     run(minotaur, players, 1)
     assert minotaur.landing == Cell(2, 3)
@@ -84,6 +88,7 @@ def test_player_can_leave_mark(minotaur):
 
 
 def test_jump_area_lasts_one_turn(minotaur):
+    """Область удара опасна только в ход прыжка."""
     run(minotaur, make_players(Cell(4, 5)),
         constants.MINOTAUR_AIM_TURNS + 2)
     assert minotaur.jump_area == set()
@@ -114,6 +119,7 @@ def test_rest_then_new_aim(minotaur):
 
 
 def test_freeze_extends_rest(minotaur):
+    """Во время заморозки отдых не убывает."""
     players = make_players(Cell(4, 5))
     run(minotaur, players, constants.MINOTAUR_AIM_TURNS + 1)
     run(minotaur, players, 5, freeze=True)
@@ -122,6 +128,7 @@ def test_freeze_extends_rest(minotaur):
 
 
 def test_no_alive_players(minotaur):
+    """Без живых игроков Минотавр не целится и стоит."""
     run(minotaur, make_players(Cell(4, 5), alive=False), 3)
     assert minotaur.phase is None
     assert minotaur.position == Cell(4, 1)
