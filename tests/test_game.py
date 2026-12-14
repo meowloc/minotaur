@@ -516,10 +516,13 @@ def test_lose_after_win(game_state):
 
 
 def test_win_after_lose(game_state):
-    """Нельзя победить после поражения."""
+    """Нельзя победить после гибели всех игроков."""
     _, _, level = game_state
     game = GameState(level=level, level_num=0, rng=random.Random(0))
     game.state = "Lose"
+
+    for player in level.players.values():
+        player.is_alive = False
 
     with pytest.raises(GameStateError):
         win(game)

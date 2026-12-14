@@ -235,7 +235,9 @@ def win(game: GameState) -> None:
     Raises:
         GameStateError: Если игроки уже проиграли.
     """
-    if game.state == "Lose":
+    if game.state == "Lose" and not any(
+            player.is_alive for player in game.level.players.values()
+    ):
         raise GameStateError("Победа невозможна, когда вы уже проиграли!")
     game.state = "Win" if game.level_num < constants.MAX_LEVEL \
         else "gameCompleted"
@@ -411,7 +413,7 @@ def change_level(game: GameState, player_id: str) -> None:
         player_id: ID игрока, запускающего генерацию уровня.
 
     Raises:
-        GameStateError: Если текущий уровень не пройден
+        GameStateError: Если текущий уровень не пройден, проигран
             или игра уже завершена.
     """
     if game.state != "Win":
