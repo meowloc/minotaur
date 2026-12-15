@@ -1,3 +1,5 @@
+"""Обработка ходов игроков, игровых событий и переходов между уровнями."""
+
 from dataclasses import dataclass, field
 import random
 
