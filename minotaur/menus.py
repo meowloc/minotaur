@@ -35,6 +35,7 @@ class MainChoice(Enum):
     CONTINUE = auto()
     ONLINE = auto()
     HELP = auto()
+    DELETE_SAVE = auto()
     EXIT = auto()
 
 
@@ -275,7 +276,7 @@ def main_menu(has_save: bool,
     """Показывает главное меню.
 
     Args:
-        has_save: Есть ли сохранение (включает «Продолжить»).
+        has_save: Можно ли продолжить или удалить сохранённую партию.
         key_reader: Функция чтения клавиши.
         console: Консоль rich; по умолчанию создаётся новая.
 
@@ -283,13 +284,21 @@ def main_menu(has_save: bool,
         Выбранный пункт. Esc и Ctrl+C означают выход.
     """
     items = ["Новая игра", "Продолжить", "Игра по сети",
-             "Справка", "Выход"]
+             "Справка", "Удалить сохранение", "Выход"]
     choices = [MainChoice.NEW, MainChoice.CONTINUE, MainChoice.ONLINE,
-               MainChoice.HELP, MainChoice.EXIT]
-    disabled = () if has_save else (1,)
+               MainChoice.HELP, MainChoice.DELETE_SAVE, MainChoice.EXIT]
+    disabled = () if has_save else (1, 4)
     index = choose("", items, disabled, key_reader, console,
                    header=animated_title)
     return MainChoice.EXIT if index is None else choices[index]
+
+
+def confirm_delete_save(key_reader: Callable[[], str] = read_key,
+                        console: Console | None = None) -> bool:
+    """Запрашивает подтверждение удаления. По умолчанию выбрана отмена."""
+    return choose("Удалить сохранение без возможности восстановления?",
+                  ["Отмена", "Удалить"], key_reader=key_reader,
+                  console=console) == 1
 
 
 def pause_menu(key_reader: Callable[[], str] = read_key,

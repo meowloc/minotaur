@@ -1,4 +1,4 @@
-"""Сохранение и загрузка партии: уровень, номер, очки, ход, исследованное.
+"""Сохранение, загрузка и удаление партии.
 
 Уровень пишут и читают готовые ``levels.save_level`` и ``levels.load_level``
 (файл ``level.json``). Остальное, чего в уровне нет, лежит рядом в
@@ -77,3 +77,23 @@ def load_game(folder: Path, rng: random.Random) -> GameState:
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise LevelError(f"Не удалось загрузить партию: {error}")
     return GameState(level=level, rng=rng, explored=explored, **values)
+
+
+def delete_save(folder: Path) -> None:
+    """Удаляет только файлы партии, пропуская отсутствующие.
+
+    Args:
+        folder: Папка сохранений.
+
+    Raises:
+        LevelError: Не удалось удалить сохранение.
+    """
+    paths = (folder / LEVEL_FILE, folder / GAME_FILE)
+    try:
+        for path in paths:
+            if path.is_dir():
+                raise IsADirectoryError(f"{path} — папка")
+        for path in paths:
+            path.unlink(missing_ok=True)
+    except OSError as error:
+        raise LevelError(f"Не удалось удалить сохранение: {error}") from error
