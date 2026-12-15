@@ -8,7 +8,6 @@ import pytest
 from rich.console import Console
 
 import main
-from minotaur.exceptions import LevelError
 from minotaur.monsters import Wanderer
 from minotaur.pathfinding import get_neighbors
 
@@ -56,44 +55,6 @@ def saved_game(tmp_path):
     game, _, _ = main.start_level(0, random.Random(1), "Аня", score=150)
     main.save_game(game, tmp_path)
     return tmp_path
-
-
-def test_main_menu_deletes_save(saved_game):
-    """После подтверждения сейв удалён, меню пропускает удаление."""
-    console = make_console()
-    delete = ["up", "up", "enter", "down", "enter", "x"]
-    help_after_delete = ["up", "up", "enter", "x", "esc"]
-    keys = reader(delete + help_after_delete)
-    assert main.main(["--saves", str(saved_game)], keys, console) == 0
-    assert not main.has_save(saved_game)
-    out = console.file.getvalue()
-    assert main.SAVE_DELETED in out
-    assert "Управление" in out
-
-
-@pytest.mark.parametrize("cancel", ["enter", "esc"])
-def test_cancel_delete_save(saved_game, cancel):
-    """Enter по умолчанию и Esc оставляют партию доступной для загрузки."""
-    args = main.parse_args(["--saves", str(saved_game)])
-    console = make_console()
-    main.run_menu_choice(main.MainChoice.DELETE_SAVE, args,
-                         reader([cancel]), console)
-    assert main.load_game(saved_game, random.Random(1)).score == 150
-    assert main.SAVE_DELETED not in console.file.getvalue()
-
-
-def test_main_menu_delete_error(monkeypatch, saved_game):
-    """Ошибка удаления видна игроку, после неё можно выйти из меню."""
-    def fail_delete(folder):
-        raise LevelError("Не удалось удалить сохранение")
-
-    monkeypatch.setattr(main, "delete_save", fail_delete)
-    console = make_console()
-    keys = ["up", "up", "enter", "down", "enter", "x", "esc"]
-    assert main.main(["--saves", str(saved_game)], reader(keys), console) == 0
-    assert "Не удалось удалить сохранение" in console.file.getvalue()
-    assert main.SAVE_DELETED not in console.file.getvalue()
-    assert main.has_save(saved_game)
 
 
 def test_parse_args_defaults_and_options(tmp_path):

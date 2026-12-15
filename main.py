@@ -14,9 +14,8 @@ from minotaur.exceptions import MinotaurError, MovementError
 from minotaur.game import GameState, fog, lose, step
 from minotaur.levels import generate_level, load_level
 from minotaur.menus import (
-    MainChoice, PauseChoice, ask_text, confirm_delete_save, main_menu,
-    pause_menu, read_key, show_animated, show_error, show_screen,
-    validate_address, validate_nick,
+    MainChoice, PauseChoice, ask_text, main_menu, pause_menu, read_key,
+    show_animated, show_error, show_screen, validate_address, validate_nick,
 )
 from minotaur.monsters import Hunter, Minotaur, Monster, Phase, Wanderer
 from minotaur.netplay import DEFAULT_ADDRESS, online_session
@@ -416,14 +415,11 @@ def run_menu_choice(choice: MainChoice, args: argparse.Namespace,
         if address is not None:
             online_session(nick, address or args.server, key_reader, console)
         return
-    if choice in (MainChoice.CONTINUE, MainChoice.DELETE_SAVE):
-        if not has_save(args.saves):
-            show_error(NO_SAVE_FOUND, console, key_reader)
-        elif choice is MainChoice.CONTINUE:
+    if choice is MainChoice.CONTINUE:
+        if has_save(args.saves):
             play("", args.seed, key_reader, console, None, args.saves, True)
-        elif confirm_delete_save(key_reader, console):
-            delete_save(args.saves)
-            show_screen(Text(SAVE_DELETED), key_reader, console)
+        else:
+            show_error(NO_SAVE_FOUND, console, key_reader)
         return
     if choice is MainChoice.NEW:
         nick = ask_text("Ваш ник: ", validate_nick, key_reader, console)

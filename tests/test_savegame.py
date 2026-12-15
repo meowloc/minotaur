@@ -176,13 +176,12 @@ def test_pause_save_error_is_shown(tmp_path):
     assert "Не удалось сохранить" in console.file.getvalue()
 
 
-@pytest.mark.parametrize("choice", [main.MainChoice.CONTINUE,
-                                    main.MainChoice.DELETE_SAVE])
-def test_missing_save_shows_message(tmp_path, choice):
-    """Попытка продолжить или удалить отсутствующую партию даёт сообщение."""
+def test_continue_without_save_shows_message(tmp_path):
+    """Прямой вызов «Продолжить» без сохранения даёт сообщение."""
     console = make_console()
     args = main.parse_args(["--saves", str(tmp_path)])
-    main.run_menu_choice(choice, args, reader(["x"]), console)
+    main.run_menu_choice(main.MainChoice.CONTINUE, args,
+                         reader(["x"]), console)
     assert main.NO_SAVE_FOUND in console.file.getvalue()
 
 
