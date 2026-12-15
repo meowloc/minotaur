@@ -20,7 +20,7 @@ from minotaur.menus import (
 from minotaur.monsters import Hunter, Minotaur, Monster, Phase, Wanderer
 from minotaur.netplay import DEFAULT_ADDRESS
 from minotaur.tui.online import online_session
-from minotaur.savegame import has_save, load_game, save_game
+from minotaur.savegame import has_save, load_game, save_game, delete_save
 from minotaur.render import (
     draw, jump_warning, render_credits, render_end, render_help,
     render_screen,
