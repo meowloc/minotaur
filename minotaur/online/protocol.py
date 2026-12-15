@@ -138,7 +138,8 @@ class Protocol:
                                  sent=1, deadline=monotonic() + self.timeout)
         return num
 
-    def receive(self, handle_request, player_id="unknown"):
+    def receive(self, handle_request, player_id="unknown", *,
+                read_timeout=None):
         """Принять один пакет и повторить запросы, срок ожидания которых истёк.
 
         Вызывается в цикле соединения. На повтор входящего запроса
@@ -153,6 +154,8 @@ class Protocol:
                 с названием команды ответа и словарём данных.
             player_id: ID получателя system.error. До регистрации используется
                 строка unknown, поскольку ID игрока ещё неизвестен.
+            read_timeout: Максимальная пауза до проверки исходящей очереди.
+                Не меняет сроки повторной отправки запросов.
 
         Returns:
             Словарь resp, если num, id и topic совпали с ожидаемым ответом.
@@ -167,7 +170,10 @@ class Protocol:
                 отправки запроса. Метод закрывает соединение.
         """
         try:
-            packet = read_packet(self.tube, self.timeout)
+            timeout = self.timeout
+            if read_timeout is not None:
+                timeout = min(timeout, read_timeout)
+            packet = read_packet(self.tube, timeout)
         except PacketError as error:
             data = dict(ok=False, error=str(error),
                         error_code=error.error_code)

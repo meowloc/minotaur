@@ -18,8 +18,8 @@ from minotaur.menus import (
     show_animated, show_error, show_screen, validate_address, validate_nick,
 )
 from minotaur.monsters import Hunter, Minotaur, Monster, Phase, Wanderer
-from minotaur.netplay import DEFAULT_ADDRESS
-from minotaur.tui.online import online_session
+from minotaur.netplay import DEFAULT_ADDRESS, LOST
+from minotaur.tui.online import bot_session, online_session
 from minotaur.savegame import has_save, load_game, save_game
 from minotaur.render import (
     draw, jump_warning, render_credits, render_end, render_help,
@@ -47,6 +47,7 @@ BUILD_FAILED = "Не удалось построить уровень: {error}"
 UNEXPECTED = "Непредвиденная ошибка: {error}. Игра продолжается."
 BAD_SERVER = "Неверный адрес сервера: {error}"
 BAD_SAVES = "Папка сохранений недоступна: {error}"
+BAD_BOT = "Неверный ник бота: {error}"
 DEFAULT_SAVES = "saves"
 
 
@@ -59,7 +60,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     Returns:
         Разобранные аргументы: ``seed`` (зерно генерации или None),
         ``saves`` (папка сохранений), ``level`` (файл уровня или None),
-        ``server`` (адрес сервера ``host[:port]``).
+        ``server`` (адрес сервера ``host[:port]``), ``bot`` (ник бота или
+        None) и ``headless`` (бот без экрана).
     """
     parser = argparse.ArgumentParser(
         prog="main.py", description="Минотавр: консольная игра-лабиринт.")
@@ -75,6 +77,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         metavar="АДРЕС",
                         help="сервер сетевой игры host[:port] "
                              "(по умолчанию: %(default)s)")
+    parser.add_argument("--bot", metavar="НИК",
+                        help="играть по сети ботом с этим ником: он сам "
+                             "входит в лобби и ходит")
+    parser.add_argument("--headless", action="store_true",
+                        help="с --bot: не рисовать экран")
     return parser.parse_args(argv)
 
 
@@ -425,6 +432,12 @@ def check_args(args: argparse.Namespace) -> str | None:
     error = validate_address(args.server)
     if error:
         return BAD_SERVER.format(error=error)
+    if args.bot is not None:
+        error = validate_nick(args.bot)
+        if error:
+            return BAD_BOT.format(error=error)
+    elif args.headless:
+        return "Для --headless укажите --bot НИК."
     if args.saves.exists() and not args.saves.is_dir():
         return BAD_SAVES.format(error=f"{args.saves} не папка")
     return None
@@ -444,14 +457,23 @@ def main(argv: list[str] | None = None,
         console: Консоль rich; по умолчанию создаётся новая.
 
     Returns:
-        Код завершения программы: 0, 2 при неверных параметрах запуска.
+        Код завершения: 0, 1 при ошибке сети у бота, 2 при ошибке параметров.
     """
     args = parse_args(argv)
     console = console or Console()
     problem = check_args(args)
     if problem:
-        console.print(problem)
+        console.print(problem, markup=False, soft_wrap=True)
         return 2
+    if args.bot is not None:
+        try:
+            bot_session(args.bot, args.server, args.seed, args.headless)
+        except (EOFError, OSError, RuntimeError) as error:
+            console.print(str(error) or LOST)
+            return 1
+        except KeyboardInterrupt:
+            pass
+        return 0
     try:
         while True:
             choice = main_menu(has_save(args.saves), key_reader, console)
