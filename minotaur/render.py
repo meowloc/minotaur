@@ -21,7 +21,7 @@ from minotaur.game import GameState
 
 TURN_FORMS = ("ход", "хода", "ходов")
 JUMP_WARNING_PLAIN = "Минотавр целится! Уйдите из области «!»"
-JUMP_WARNING_NEXT = ("Минотавр прыгнет после вашего следующего хода! "
+JUMP_WARNING_NEXT = ("Минотавр прыгнет после следующего хода! "
                      "Уйдите из области «!»")
 JUMP_WARNING_LATER = "Минотавр прыгнет через {turns}. Уйдите из области «!»"
 SPECTATOR_NOTE = "Вы выбыли и наблюдаете за напарником: {nick}"
@@ -390,11 +390,15 @@ def render_screen(game: GameState, player_id: str,
         title: Заголовок на верхней границе рамки.
 
     Returns:
-        Рамка с картой и строками состояния и под ней подсказка клавиш.
+        Рамка с картой и строками состояния, под ней предупреждение о
+        прыжке Минотавра (строка есть всегда) и подсказка клавиш.
     """
     map_text = render_map(game, player_id, marks)
     map_text.rstrip()
-    hud = render_hud(game, player_id, warning)
+    # Предупреждение о прыжке рисуется под рамкой, а не в HUD: так длинный
+    # текст не раздвигает рамку. Пустую строку предупреждения в HUD убираем.
+    hud = Text("\n").join(
+        render_hud(game, player_id).split("\n", allow_blank=True)[:-1])
     hud.justify = "center"
     rows = map_text.split("\n")
     width = max(FRAME_MIN_WIDTH,
@@ -408,7 +412,10 @@ def render_screen(game: GameState, player_id: str,
     panel.expand = True
     indent = " " * ((panel.width - cell_len(KEY_HINT)) // 2)
     hint = Text(indent + KEY_HINT, style=constants.PALETTE["muted"])
-    return Group(panel, Text(), hint)
+    indent = " " * max(0, (panel.width - cell_len(warning)) // 2)
+    alert = Text(indent + warning, style=f"bold {constants.PALETTE['jump']}",
+                 no_wrap=True, overflow="ellipsis")
+    return Group(panel, alert, hint)
 
 
 def find_ally(game: GameState, player_id: str) -> str | None:
