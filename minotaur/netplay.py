@@ -451,13 +451,15 @@ def confirm_leave(key_reader: Callable[[], str], console: Console) -> bool:
 
 
 def browse_lobbies(client: Client, key_reader: Callable[[], str],
-                   console: Console) -> None:
+                   console: Console, room: Callable[..., None] | None = None
+                   ) -> None:
     """Показывает список лобби и ведёт игрока в комнату.
 
     Args:
         client: Подключённый клиент.
         key_reader: Функция чтения клавиши.
         console: Консоль rich.
+        room: Экран комнаты (по умолчанию ``lobby_room``).
 
     Raises:
         ConnectionError: Связь с сервером оборвалась.
@@ -481,14 +483,14 @@ def browse_lobbies(client: Client, key_reader: Callable[[], str],
         if not reply.get("ok"):
             show_error(command_notice(reply), console, key_reader)
             continue
-        lobby_room(client, key_reader, console)
+        (room or lobby_room)(client, key_reader, console)
 
 
 def online_session(nick: str, address: str,
                    key_reader: Callable[[], str] = read_key,
                    console: Console | None = None,
-                   client_factory: Callable[[Player], Client] = Client
-                   ) -> None:
+                   client_factory: Callable[[Player], Client] = Client,
+                   room: Callable[..., None] | None = None) -> None:
     """Подключается к серверу и ведёт игрока по лобби до выхода.
 
     Любая сетевая ошибка превращается в понятное сообщение: игра не падает.
@@ -499,6 +501,7 @@ def online_session(nick: str, address: str,
         key_reader: Функция чтения клавиши.
         console: Консоль rich; по умолчанию создаётся новая.
         client_factory: Создаёт клиента (подменяется в тестах).
+        room: Экран комнаты лобби (по умолчанию ``lobby_room``).
     """
     console = console or Console()
     client = client_factory(Player(pos=Cell(0, 0), nick=nick))
@@ -509,7 +512,7 @@ def online_session(nick: str, address: str,
             show_error(str(reply.get("error", REFUSED)), console,
                        key_reader)
             return
-        browse_lobbies(client, key_reader, console)
+        browse_lobbies(client, key_reader, console, room)
     except (ConnectionError, EOFError, OSError, RuntimeError) as error:
         show_error(client.error or str(error) or LOST, console, key_reader)
     finally:

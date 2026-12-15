@@ -18,7 +18,8 @@ from minotaur.menus import (
     show_animated, show_error, show_screen, validate_address, validate_nick,
 )
 from minotaur.monsters import Hunter, Minotaur, Monster, Phase, Wanderer
-from minotaur.netplay import DEFAULT_ADDRESS, online_session
+from minotaur.netplay import DEFAULT_ADDRESS
+from minotaur.tui.online import online_session
 from minotaur.savegame import has_save, load_game, save_game
 from minotaur.render import (
     draw, jump_warning, render_credits, render_end, render_help,
