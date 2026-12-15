@@ -209,6 +209,7 @@ def debug_command(text: str, game: GameState, monsters: list[Monster],
         debug["god"] = False
         for gamer in level.players.values():
             gamer.is_alive = False
+        game.state = "Round"
         lose(game)
     return game, monsters, player_id
 
