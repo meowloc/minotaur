@@ -1,6 +1,6 @@
 """Преобразование сетевой карты и вызов существующей игровой логики."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict
 import random
 
 from minotaur import constants
@@ -11,11 +11,24 @@ from minotaur.monsters import Hunter, Wanderer, Minotaur
 from minotaur.pathfinding import get_neighbors
 
 
-@dataclass
 class OnlineGame(GameState):
-    """Игровое состояние с ID участников, уже покинувших карту."""
+    """Состояние сетевой партии.
 
-    escaped: list = field(default_factory=list)
+    Attributes:
+        escaped: Список ID игроков, вышедших через открытый выход
+            на текущем уровне. Они больше не участвуют в ходах.
+    """
+
+    def __init__(self, level, level_num, rng):
+        """Создать сетевую партию.
+
+        Args:
+            level: Карта с игроками и объектами.
+            level_num: Номер уровня, начиная с нуля.
+            rng: Генератор случайных чисел для ходов монстров.
+        """
+        super().__init__(level, level_num, rng)
+        self.escaped = []
 
 
 def create_game(data, players, seed):

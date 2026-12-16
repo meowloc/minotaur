@@ -30,23 +30,31 @@ def test_start_level_and_monsters():
     assert game.level_num == 2 and game.score == 150
 
 
-def test_main_menu_help():
+def test_main_menu_help(tmp_path):
     """Пункт «Справка» открывает справку, выход даёт код 0."""
     console = make_console()
-    keys = ["down", "down", "down", "enter", "x", "esc"]
-    assert main.main([], reader(keys), console) == 0
-    assert "Справка" in console.file.getvalue()
+    keys = ["down", "down", "enter", "x", "esc"]
+    assert main.main(["--saves", str(tmp_path)], reader(keys), console) == 0
+    assert "Управление" in console.file.getvalue()
 
 
-def test_main_menu_online_uses_server_option(monkeypatch):
+def test_main_menu_online_uses_server_option(monkeypatch, tmp_path):
     """«Игра по сети» спрашивает ник и берёт адрес из --server."""
     calls = []
     monkeypatch.setattr(main, "online_session",
                         lambda *args: calls.append(args[:2]))
     keys = ["down", "enter", *"Аня", "enter", "enter", "esc"]
-    assert main.main(["--server", "example.org:99"], reader(keys),
-                     make_console()) == 0
+    args = ["--server", "example.org:99", "--saves", str(tmp_path)]
+    assert main.main(args, reader(keys), make_console()) == 0
     assert calls == [("Аня", "example.org:99")]
+
+
+@pytest.fixture
+def saved_game(tmp_path):
+    """Создаёт партию в отдельной папке и возвращает путь к ней."""
+    game, _, _ = main.start_level(0, random.Random(1), "Аня", score=150)
+    main.save_game(game, tmp_path)
+    return tmp_path
 
 
 def test_parse_args_defaults_and_options(tmp_path):
@@ -86,7 +94,7 @@ def test_main_rejects_saves_file(tmp_path):
     file.write_text("1")
     console = make_console()
     assert main.main(["--saves", str(file)], reader([]), console) == 2
-    assert "не папка" in console.file.getvalue()
+    assert "не папка" in " ".join(console.file.getvalue().split())
 
 
 def test_main_survives_unexpected_error(monkeypatch):
@@ -100,11 +108,13 @@ def test_main_survives_unexpected_error(monkeypatch):
     assert "сломалось" in console.file.getvalue()
 
 
-def test_play_level_file_bad_path(tmp_path):
-    """Неверный файл уровня даёт сообщение, а не падение."""
+def test_play_level_file_bad_path(saved_game):
+    """Ошибка загрузки уровня не удаляет предыдущее сохранение."""
     console = make_console()
-    main.play("Аня", 1, reader(["x"]), console, tmp_path / "нет.json")
+    main.play("Аня", 1, reader(["x"]), console, saved_game / "нет.json",
+              saves=saved_game)
     assert "Не удалось построить уровень" in console.file.getvalue()
+    assert main.has_save(saved_game)
 
 
 def test_start_level_from_file(tmp_path):
@@ -135,32 +145,34 @@ def test_minotaur_warning():
 @pytest.mark.parametrize("pressed,action", [
     ("ц", "w"), ("ф", "a"), ("W", "w"), ("up", "w"), ("right", "d"),
 ])
-def test_play_accepts_russian_layout_and_arrows(monkeypatch, pressed, action):
+def test_play_accepts_russian_layout_and_arrows(monkeypatch, tmp_path,
+                                                pressed, action):
     """Русская раскладка, заглавные буквы и стрелки ходят как WASD."""
     seen = []
     monkeypatch.setattr(main, "step", lambda g, p, key, m: seen.append(key))
     keys = [pressed, "p", "down", "down", "enter"]
-    main.play("Аня", 1, reader(keys), make_console())
+    main.play("Аня", 1, reader(keys), make_console(), saves=tmp_path)
     assert seen == [action]
 
 
 @pytest.mark.parametrize("state,shown", [("Lose", "Вы пойманы"),
                                          ("Win", "Победа")])
-def test_play_end_screens(monkeypatch, state, shown):
+def test_play_end_screens(monkeypatch, tmp_path, state, shown):
     """Проигрыш показывает экран окончания, победы ведут через все уровни."""
     monkeypatch.setattr(main, "step",
                         lambda g, *a: setattr(g, "state", state))
     console = make_console()
-    main.play("Аня", 1, itertools.cycle(["d"]).__next__, console)
+    main.play("Аня", 1, itertools.cycle(["d"]).__next__, console,
+              saves=tmp_path)
     assert shown in console.file.getvalue()
     assert (state == "Win") == ("C R E D I T S" in console.file.getvalue())
 
 
-def test_debug_commands_for_op():
+def test_debug_commands_for_op(tmp_path):
     """Ник op может перейти на уровень и пройти его командами отладки."""
     console = make_console()
     keys = [":", *"level 7", "enter", "p", "down", "down", "enter"]
-    main.play("op", 1, reader(keys), console)
+    main.play("op", 1, reader(keys), console, saves=tmp_path)
     assert "Отладка: уровень 7" in console.file.getvalue()
     game, monsters, pid = main.start_level(0, random.Random(1), "op")
     args = (random.Random(1), "op", {"god": True})

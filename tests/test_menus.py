@@ -59,6 +59,14 @@ def test_main_and_pause_menus():
         MainChoice.EXIT)
 
 
+@pytest.mark.parametrize("has_save", [False, True])
+def test_main_menu_has_no_delete_option(has_save):
+    """В главном меню нет пункта ручного удаления партии."""
+    console = make_console()
+    main_menu(has_save, reader(["esc"]), console)
+    assert "Удалить сохранение" not in console.file.getvalue()
+
+
 @pytest.mark.parametrize("keys,expected", [
     (["А", "н", "я", "enter"], "Аня"),
     (["a", "b", "backspace", "up", "enter"], "a"),
