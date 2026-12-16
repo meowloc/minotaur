@@ -1,5 +1,7 @@
 """Тесты отзывчивого интерфейса сетевой игры."""
 
+from unittest.mock import Mock
+
 from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
@@ -58,18 +60,39 @@ def test_compose_keeps_size_and_fits_small_screens():
         assert any("hint" in line for line in lines)
 
 
+def test_bot_hint_fits_narrow_lobby():
+    from minotaur.tui import online
+    console = Console(width=50, height=24, record=True)
+    room = online.Room(FakeClient(), None, console, address="localhost")
+    lobby = {"lobby_id": 7, "players": {"me": "Аня"}, "host_id": "me",
+             "state": "waiting", "ready": {"me": False},
+             "seed": None, "last_scores": {}}
+    console.print(room._frame(lobby, None))
+    assert online.BOT_KEY in console.export_text()
+    room.sender.close()
+
+
 def test_call_bot_starts_headless_bot_for_this_lobby(monkeypatch):
     """B в лобби запускает бота с номером этого лобби."""
     from minotaur.tui import online
-    started = []
-    monkeypatch.setattr(online.subprocess, "Popen",
-                        lambda command, **_: started.append(command))
-    room = online.Room.__new__(online.Room)
-    room.address, room.bots = "127.0.0.1:1234", []
-    room.sender = online.Sender()
-    room.call_bot({"lobby_id": 7, "players": {"a": "Сергей Юрьевич"}})
-    command, = started
+    start = Mock()
+    monkeypatch.setattr(online.subprocess, "Popen", start)
+    room = online.Room(Mock(player_id="a", lobby=None), None, Console(),
+                       address="127.0.0.1:1234")
+    lobby = {"lobby_id": 7, "players": {"a": "Сергей Юрьевич"},
+             "host_id": "a", "state": "waiting"}
+    assert online.BOT_KEY in room._bar(lobby, None).plain
+    room._key("И", lobby, None)
+    room._key("B", lobby, None)
+    start.assert_called_once()
+    command, = start.call_args.args
     assert command[command.index("--join") + 1] == "7"
+    assert command[command.index("--server") + 1] == room.address
     assert command[command.index("--bot") + 1] == "Аркадий Аркадьевич"
     assert "--headless" in command
-    room.sender.close()
+    lobby["players"]["b"] = "Аркадий Аркадьевич"
+    bar = room._bar(lobby, None).plain
+    assert "Enter" in bar and online.BOT_KEY not in bar
+    room.run()
+    start.return_value.terminate.assert_called_once_with()
+    start.return_value.wait.assert_called_once_with()

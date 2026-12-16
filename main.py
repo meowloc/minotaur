@@ -457,6 +457,8 @@ def check_args(args: argparse.Namespace) -> str | None:
             return BAD_BOT.format(error=error)
     elif args.headless:
         return "Для --headless укажите --bot НИК."
+    elif args.join is not None:
+        return "Для --join укажите --bot НИК."
     if args.saves.exists() and not args.saves.is_dir():
         return BAD_SAVES.format(error=f"{args.saves} не папка")
     return None

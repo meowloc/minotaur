@@ -51,11 +51,39 @@ def test_bot_skips_when_out_of_game():
 
 
 def test_bot_flags_and_nick_check():
-    args = main.parse_args(["--bot", "Сергей Юрьевич", "--headless"])
+    args = main.parse_args(["--bot", "Сергей Юрьевич", "--headless",
+                            "--join", "7"])
     assert args.bot == "Сергей Юрьевич" and args.headless
+    assert args.join == 7
     assert main.check_args(args) is None
     assert main.check_args(main.parse_args(["--bot", " x"])) is not None
     assert main.check_args(main.parse_args(["--headless"])) is not None
+    assert main.check_args(main.parse_args(["--join", "7"])) is not None
+
+
+def test_invited_bot_retries_busy_nick_and_joins_only_target(monkeypatch):
+    client = Mock()
+    client.connect.side_effect = [
+        {"ok": False, "error_code": "PlayerAlreadyConnected"}, {"ok": True}]
+    client.join_lobby.return_value = {"ok": True}
+    monkeypatch.setattr(online, "Client", lambda player: client)
+    monkeypatch.setattr(online.Room, "run", Mock())
+    online.bot_session("Сергей Юрьевич", "localhost:1235", headless=True,
+                       lobby_id=7)
+    assert client.player.nick == "Аркадий Аркадьевич"
+    assert client.connect.call_args_list == [call("localhost", 1235)] * 2
+    client.join_lobby.assert_called_once_with(7)
+    client.list_lobbies.assert_not_called()
+    client.create_lobby.assert_not_called()
+    client.disconnect.assert_called_once_with()
+
+
+def test_invited_bot_leaves_when_alone():
+    client = Mock(player_id="bot")
+    room = online.Room(client, None, Mock(), autopilot=True, follow=True)
+    room.sender.send = Mock()
+    room._autoplay({"players": {"bot": "Бот"}}, None)
+    room.sender.send.assert_called_once_with(client.leave_lobby)
 
 
 def test_bot_leaves_jump_area():

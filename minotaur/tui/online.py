@@ -329,7 +329,7 @@ class Room:
         self.shown: Any = None
         self.confirm = False
         self.address, self.follow = address, follow
-        self.bots: list[subprocess.Popen] = []
+        self.bot: subprocess.Popen | None = None
 
     def run(self) -> None:
         """Показывает комнату и партии, пока игрок не выйдет из лобби."""
@@ -348,20 +348,29 @@ class Room:
                             self.console)
         finally:
             self.sender.close()
-            for bot in self.bots:
-                bot.terminate()
+            if self.bot is not None:
+                self.bot.terminate()
+                self.bot.wait()
+
+    def _can_call_bot(self, lobby: dict[str, Any]) -> bool:
+        """Можно ли позвать напарника в это лобби."""
+        return (self.address is not None and lobby["state"] == "waiting"
+                and len(lobby["players"]) == 1)
 
     def call_bot(self, lobby: dict[str, Any]) -> None:
         """Запускает бота фоновым процессом и зовёт его в это лобби."""
-        busy = set(lobby["players"].values())
-        nick = next((nick for nick in BOT_NICKS if nick not in busy),
-                    BOT_NICKS[0] + " 2")
-        self.bots.append(subprocess.Popen(
-            [sys.executable, str(MAIN_SCRIPT), "--bot", nick, "--headless",
-             "--server", self.address, "--join", str(lobby["lobby_id"])],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL))
-        self.sender.notice = f"Зовём бота {nick}..."
+        if self.bot is not None or not self._can_call_bot(lobby):
+            return
+        nick = next(n for n in BOT_NICKS if n not in lobby["players"].values())
+        self.sender.notice = ""
+        try:
+            self.bot = subprocess.Popen(
+                [sys.executable, str(MAIN_SCRIPT), "--bot", nick, "--headless",
+                 "--server", self.address, "--join", str(lobby["lobby_id"])],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+        except OSError:
+            self.sender.notice = "Не удалось запустить бота. B — повторить"
 
     def _loop(self, live: Live | None):
         """Рисует экран и разбирает клавиши до итога уровня или выхода.
@@ -393,9 +402,13 @@ class Room:
             if live is None:
                 time.sleep(POLL_SECONDS)
                 continue
+            if self.bot is not None and self.bot.poll() is not None:
+                if self.bot.returncode and self._can_call_bot(lobby):
+                    self.sender.notice = "Бот не подключился. B — повторить"
+                self.bot = None
             view = (repr(lobby), id(snapshot), len(client.messages),
                     self.line.purpose, self.line.buffer, self.sender.notice,
-                    self.confirm, self.console.size)
+                    self.bot, self.confirm, self.console.size)
             if view != last:
                 live.update(self._frame(lobby, snapshot), refresh=True)
                 last = view
@@ -485,9 +498,11 @@ class Room:
             return Text(self.sender.notice, style=alert)
         if snapshot is None:
             host = lobby["host_id"] == self.client.player_id
-            alone = len(lobby["players"]) < 2 and self.address is not None
-            return Text(LOBBY_KEYS + (HOST_KEYS if host else "")
-                        + (BOT_KEY if alone else ""),
+            alone = self._can_call_bot(lobby)
+            if alone and self.bot is not None:
+                return Text("Зовём бота...", style=PALETTE["muted"])
+            return Text(LOBBY_KEYS + (BOT_KEY if alone else "")
+                        + (HOST_KEYS if host else ""),
                         style=PALETTE["muted"])
         wait = snapshot["next_player_id"] != self.client.player_id
         return Text((f"{WAITING_TURN} · " if wait else "") + GAME_KEYS,
@@ -520,9 +535,7 @@ class Room:
             send(client.unready if ready else client.ready)
         elif snapshot is None and pressed in ("s", "ы") and is_host:
             send(client.start_game)
-        elif (snapshot is None and pressed in ("b", "и")
-              and self.address is not None and len(lobby["players"]) < 2
-              and lobby["state"] == "waiting"):
+        elif snapshot is None and pressed in ("b", "и"):
             self.call_bot(lobby)
         elif snapshot is None and pressed in ("e", "у") and is_host:
             self.line.open("seed", "Зерно (пусто: случайное): ")
@@ -586,7 +599,13 @@ def bot_session(nick: str, address: str, seed: int | None = None,
     console = Console(quiet=headless)
     client = Client(Player(pos=Cell(0, 0), nick=nick))
     with nullcontext() if headless else Keyboard() as keyboard:
-        reply = client.connect(*parse_address(address))
+        server = parse_address(address)
+        reply = client.connect(*server)
+        if (lobby_id is not None and nick == BOT_NICKS[0]
+                and reply.get("error_code") == "PlayerAlreadyConnected"):
+            # Ник может быть занят и за пределами нашего лобби.
+            client.player.nick = BOT_NICKS[1]
+            reply = client.connect(*server)
         if not reply.get("ok"):
             raise ConnectionError(str(reply.get("error", REFUSED)))
         try:
