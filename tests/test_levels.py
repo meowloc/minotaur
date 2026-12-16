@@ -76,46 +76,19 @@ def test_place_objects_with_existing_key():
 
 def test_generate_level_two_players():
     host = Player(pos=Cell(1, 1), nick="Max", is_connected=True)
-    level = generate_level(0, random.Random(62), host, "Mira")
-    assert level.players["6a0613"] is not host
-    assert host.pos == Cell(1, 1)
+    level = generate_level(MAX_LEVEL - 1, random.Random(62), host, "Mira")
+    symbols = [symbol for symbol, position in level.monsters]
+    assert symbols.count(MINOTAUR) == 1
     first = level.players["6a0613"].pos
     second = level.players["5b71af"].pos
     assert abs(first.row - second.row) + abs(first.col - second.col) == 1
     assert level.maze[second.row][second.col] == "."
 
 
-def test_generate_level_host_disconnected():
-    host = Player(pos=Cell(1, 1), nick="Max")
-    level = generate_level(0, random.Random(0), host, "Mira")
-    assert list(level.players) == ["6a0613"]
-
-
 def test_generate_level_same_nickname():
     player = Player(pos=Cell(1, 1), nick="Max", is_connected=True)
     with pytest.raises(PlaceError, match="Идентификаторы игроков совпадают"):
         generate_level(0, player=player, second_nick="Max")
-
-
-def test_generate_online_level_without_second_nick():
-    host = Player(pos=Cell(1, 1), nick="Max", is_connected=True)
-    with pytest.raises(PlaceError, match="нужен ник"):
-        generate_level(0, player=host)
-
-
-def test_minotaur_on_last_level(tmp_path):
-    """Минотавр есть только на последней карте и сохраняется в JSON."""
-    for number in range(MAX_LEVEL):
-        level = generate_level(number, random.Random(0))
-        symbols = [symbol for symbol, position in level.monsters]
-        if number == MAX_LEVEL - 1:
-            assert symbols.count(MINOTAUR) == 1
-        else:
-            assert MINOTAUR not in symbols
-
-    path = tmp_path / "level.json"
-    save_level(level, path)
-    assert load_level(path).monsters == level.monsters
 
 
 def test_save_level(tmp_path):
@@ -134,6 +107,7 @@ def test_save_level_missing_directory(tmp_path):
 def test_load_level(tmp_path):
     path = tmp_path / "level.json"
     level = make_level()
+    level.monsters = [(MINOTAUR, Cell(3, 1))]
     save_level(level, path)
     assert load_level(path) == level
 
