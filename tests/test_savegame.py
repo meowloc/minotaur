@@ -3,7 +3,6 @@
 import io
 import json
 import random
-from pathlib import Path
 
 import pytest
 from rich.console import Console
