@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from minotaur.custom_types import Cell
-from minotaur.exceptions import LevelError
+from minotaur.exceptions import LevelError, MovementError
 from minotaur.pathfinding import get_neighbors, get_shortest_path
 
 STEPS = {(-1, 0): "up", (1, 0): "down", (0, -1): "left", (0, 1): "right"}
@@ -24,8 +24,13 @@ def monster_distance(snapshot: dict[str, Any]) -> dict[Cell, int]:
 
     Клетки метки прыжка Минотавра получают расстояние 0, как сам монстр,
     но опасность от них не расходится: рядом с меткой стоять можно.
+
+    Raises:
+        LevelError: Если в снимке нет данных уровня или они пусты.
     """
-    level = snapshot["level"]
+    level = snapshot.get("level")
+    if not level:
+        raise LevelError("Нет данных уровня.")
     dist: dict[Cell, int] = {}
     front = monsters_at(snapshot)
     for step in range(LOOK + 1):
@@ -46,7 +51,12 @@ def choose_move(snapshot: dict[str, Any], player_id: str) -> str | None:
     Returns:
         Направление ``up``, ``down``, ``left`` или ``right``; None, если
         лучше пропустить ход (выбыл, уже у цели или безопаснее стоять).
+
+    Raises:
+        ValueError: Если ID бота пуст.
     """
+    if not player_id:
+        raise ValueError("Не указан ID бота.")
     level, escaped = snapshot["level"], snapshot["escaped"]
     me = level["players"].get(player_id)
     if me is None or not me["is_alive"] or player_id in escaped:
@@ -78,8 +88,15 @@ def choose_move(snapshot: dict[str, Any], player_id: str) -> str | None:
 
 
 def monsters_at(snapshot: dict[str, Any]) -> set[Cell]:
-    """Клетки, где стоят монстры."""
-    return {Cell(*pos) for _, pos in snapshot["level"]["monsters"]}
+    """Клетки, где стоят монстры.
+
+    Raises:
+        LevelError: Если поле ``monsters`` отсутствует или равно ``None``.
+    """
+    monsters = snapshot["level"].get("monsters")
+    if monsters is None:
+        raise LevelError("Нет списка монстров.")
+    return {Cell(*pos) for _, pos in monsters}
 
 
 def retreat(maze: list, start: Cell, blocked: set[Cell],
@@ -89,7 +106,12 @@ def retreat(maze: list, start: Cell, blocked: set[Cell],
     Так бот выходит из метки прыжка 3 × 3 и уходит от погони. Если такой
     клетки рядом нет, он шагает туда, где монстр дальше всего, а при
     равенстве стоит на месте.
+
+    Raises:
+        LevelError: Если лабиринт пуст.
     """
+    if not maze:
+        raise LevelError("Лабиринт пуст.")
     if far(start) >= 2:
         return None
     first = {cell: cell for cell in get_neighbors(maze, start)
@@ -109,5 +131,13 @@ def retreat(maze: list, start: Cell, blocked: set[Cell],
 
 
 def direction(start: Cell, step: Cell) -> str:
-    """Направление шага из ``start`` в соседнюю клетку ``step``."""
-    return STEPS[(step.row - start.row, step.col - start.col)]
+    """Направление шага из ``start`` в соседнюю клетку ``step``.
+
+    Raises:
+        MovementError: Если из ``start`` нельзя попасть в ``step`` за один
+            шаг по горизонтали или вертикали.
+    """
+    delta = (step.row - start.row, step.col - start.col)
+    if delta not in STEPS:
+        raise MovementError(f"Недопустимый шаг из {start} в {step}.")
+    return STEPS[delta]
