@@ -20,7 +20,7 @@ from minotaur.menus import (
 from minotaur.monsters import Hunter, Minotaur, Monster, Phase, Wanderer
 from minotaur.netplay import DEFAULT_ADDRESS
 from minotaur.tui.online import online_session
-from minotaur.savegame import has_save, load_game, save_game
+from minotaur.savegame import has_save, load_game, save_game, delete_save
 from minotaur.render import (
     draw, jump_warning, render_credits, render_end, render_help,
     render_screen,
@@ -41,6 +41,7 @@ DEBUG_NICK = "op"
 DEBUG_KEY = ":"
 DEBUG_HELP = "Отладка (:): level N, key, tp, next, win, lose, god, nc"
 SAVED = "Партия сохранена."
+SAVE_DELETED = "Сохранение удалено."
 NO_SAVE_FOUND = "Сохранение не найдено."
 LEVEL_DONE = "Уровень пройден! Очки: {score}.\n"
 BUILD_FAILED = "Не удалось построить уровень: {error}"
@@ -309,6 +310,12 @@ def play(nick: str, seed: int | None,
     except MinotaurError as error:
         show_error(BUILD_FAILED.format(error=error), console, key_reader)
         return
+    if not resume and has_save(saves):
+        try:
+            delete_save(saves)
+        except MinotaurError as error:
+            show_error(str(error), console, key_reader)
+            return
     if nick == DEBUG_NICK:
         game.message = DEBUG_HELP
     while True:
@@ -342,7 +349,16 @@ def play(nick: str, seed: int | None,
         if debug["god"] and game.state == "Lose":
             revive(game)
         if game.state == "Lose":
-            show_screen(render_end(game, False), key_reader, console)
+            result = render_end(game, False)
+            if has_save(saves):
+                try:
+                    delete_save(saves)
+                except MinotaurError as error:
+                    result.append(f"\n{error}\n",
+                                  style=constants.PALETTE["hunter"])
+                else:
+                    result.append(f"\n{SAVE_DELETED}\n")
+            show_screen(result, key_reader, console)
             return
         if game.state != "Win":
             continue
