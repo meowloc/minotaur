@@ -5,12 +5,13 @@ import random
 
 import pytest
 
-from minotaur.constants import MAX_LEVEL, MINOTAUR
+from minotaur.constants import HUNTER, MAX_LEVEL, MINOTAUR
 from minotaur.custom_types import Cell, Level, Player
 from minotaur.exceptions import LevelError, PlaceError
-from minotaur.levels import generate_level, is_player_id, load_level
+from minotaur.levels import bots_can_finish, generate_level, is_player_id
+from minotaur.levels import load_level, validate_level
 from minotaur.levels import place_exit_and_player, place_objects, save_level
-from minotaur.levels import validate_level
+from minotaur.pathfinding import get_bfs_distances
 
 
 def make_level():
@@ -62,16 +63,33 @@ def test_place_objects():
     level.maze = [list("###########"), list("#.........#"),
                   list("#########.#"), list("#.........#"),
                   list("###########")]
+    level.exit = Cell(3, 7)
     level.key = None
     place_objects(level, 0, random.Random(0))
     assert level.key is not None
     assert len(level.monsters) == 1
     assert len(level.bonuses) == 1
+    monster = level.monsters[0][1]
+    distances = get_bfs_distances(level.maze, monster)
+    assert distances[level.exit] >= 6
+    assert distances[level.key] >= 6
 
 
 def test_place_objects_with_existing_key():
     with pytest.raises(PlaceError, match="уже содержит"):
         place_objects(make_level(), 0)
+
+
+def test_bots_can_finish():
+    level = make_level()
+    assert bots_can_finish(level, 0)
+    assert level.key == Cell(1, 3)
+
+
+def test_bots_trapped():
+    level = make_level()
+    level.monsters = [(HUNTER, Cell(1, 2)), (HUNTER, Cell(2, 1))]
+    assert not bots_can_finish(level, 0)
 
 
 def test_generate_level_two_players():
