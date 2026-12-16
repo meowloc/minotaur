@@ -4,10 +4,13 @@
 набирается прямо в окне чата.
 """
 
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
 
 from rich import box
@@ -52,6 +55,9 @@ LEAVE_AGAIN = "Esc ещё раз — выйти из партии"
 GAME_KEYS = "wasd/стрелки — шаг · пробел — ждать · Esc×2 — выход"
 LOBBY_KEYS = "Enter — готов · T — чат · Esc — выйти"
 HOST_KEYS = " · S — старт · E — зерно"
+BOT_KEY = " · B — бот"
+BOT_NICKS = ("Сергей Юрьевич", "Аркадий Аркадьевич")
+MAIN_SCRIPT = Path(__file__).resolve().parents[2] / "main.py"
 GAME_CHAT_HINT = "T/Enter — написать"
 LOBBY_CHAT_HINT = "T — написать"
 
@@ -299,7 +305,8 @@ class Room:
 
     def __init__(self, client: Client, keyboard: Keyboard | None,
                  console: Console, autopilot: bool = False,
-                 seed: int | None = None) -> None:
+                 seed: int | None = None, address: str | None = None,
+                 follow: bool = False) -> None:
         """Готовит экран для клиента, уже вошедшего в лобби.
 
         Args:
@@ -308,6 +315,8 @@ class Room:
             console: Консоль rich.
             autopilot: Играет бот: сам готов, стартует (хозяин) и ходит.
             seed: Зерно карты, которое бот-хозяин ставит в лобби.
+            address: Адрес сервера; нужен, чтобы позвать бота клавишей B.
+            follow: Бот пришёл по зову и уходит, когда остался один.
         """
         self.client, self.keyboard, self.console = client, keyboard, console
         self.autopilot, self.seed = autopilot, seed
@@ -319,6 +328,8 @@ class Room:
         self.level_key: Any = None
         self.shown: Any = None
         self.confirm = False
+        self.address, self.follow = address, follow
+        self.bots: list[subprocess.Popen] = []
 
     def run(self) -> None:
         """Показывает комнату и партии, пока игрок не выйдет из лобби."""
@@ -337,6 +348,20 @@ class Room:
                             self.console)
         finally:
             self.sender.close()
+            for bot in self.bots:
+                bot.terminate()
+
+    def call_bot(self, lobby: dict[str, Any]) -> None:
+        """Запускает бота фоновым процессом и зовёт его в это лобби."""
+        busy = set(lobby["players"].values())
+        nick = next((nick for nick in BOT_NICKS if nick not in busy),
+                    BOT_NICKS[0] + " 2")
+        self.bots.append(subprocess.Popen(
+            [sys.executable, str(MAIN_SCRIPT), "--bot", nick, "--headless",
+             "--server", self.address, "--join", str(lobby["lobby_id"])],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL))
+        self.sender.notice = f"Зовём бота {nick}..."
 
     def _loop(self, live: Live | None):
         """Рисует экран и разбирает клавиши до итога уровня или выхода.
@@ -392,6 +417,10 @@ class Room:
             return
         self.bot_at = now + BOT_DELAY
         client, send, me = self.client, self.sender.send, self.client.player_id
+        if self.follow and len(lobby["players"]) < 2:
+            # Бота позвали в это лобби: игрок ушёл — уходит и он.
+            send(client.leave_lobby)
+            return
         if snapshot is None:
             if lobby["state"] != "waiting":
                 return
@@ -456,7 +485,9 @@ class Room:
             return Text(self.sender.notice, style=alert)
         if snapshot is None:
             host = lobby["host_id"] == self.client.player_id
-            return Text(LOBBY_KEYS + (HOST_KEYS if host else ""),
+            alone = len(lobby["players"]) < 2 and self.address is not None
+            return Text(LOBBY_KEYS + (HOST_KEYS if host else "")
+                        + (BOT_KEY if alone else ""),
                         style=PALETTE["muted"])
         wait = snapshot["next_player_id"] != self.client.player_id
         return Text((f"{WAITING_TURN} · " if wait else "") + GAME_KEYS,
@@ -489,6 +520,10 @@ class Room:
             send(client.unready if ready else client.ready)
         elif snapshot is None and pressed in ("s", "ы") and is_host:
             send(client.start_game)
+        elif (snapshot is None and pressed in ("b", "и")
+              and self.address is not None and len(lobby["players"]) < 2
+              and lobby["state"] == "waiting"):
+            self.call_bot(lobby)
         elif snapshot is None and pressed in ("e", "у") and is_host:
             self.line.open("seed", "Зерно (пусто: случайное): ")
         elif snapshot is None:
@@ -518,7 +553,8 @@ def online_session(nick: str, address: str,
     with Keyboard() as keyboard:
         netplay.online_session(
             nick, address, keyboard.read, console, client_factory,
-            lambda client, _, console: Room(client, keyboard, console).run())
+            lambda client, _, console: Room(client, keyboard, console,
+                                            address=address).run())
 
 
 def _enter_lobby(client: Client) -> dict[str, Any]:
@@ -530,7 +566,7 @@ def _enter_lobby(client: Client) -> dict[str, Any]:
 
 
 def bot_session(nick: str, address: str, seed: int | None = None,
-                headless: bool = False) -> None:
+                headless: bool = False, lobby_id: int | None = None) -> None:
     """Играет ботом: входит в ждущее лобби или создаёт своё и играет.
 
     Так играют два бота на показе (каждый в своём окне) или бот с
@@ -541,6 +577,8 @@ def bot_session(nick: str, address: str, seed: int | None = None,
         address: Адрес сервера ``host`` или ``host:port``.
         seed: Зерно карты, если бот станет хозяином лобби.
         headless: Не рисовать экран.
+        lobby_id: Войти только в это лобби (бота позвали клавишей B) и
+            выйти, когда игрок из него ушёл.
 
     Raises:
         ConnectionError: Сервер недоступен или отклонил подключение.
@@ -552,6 +590,13 @@ def bot_session(nick: str, address: str, seed: int | None = None,
         if not reply.get("ok"):
             raise ConnectionError(str(reply.get("error", REFUSED)))
         try:
+            if lobby_id is not None:
+                reply = client.join_lobby(lobby_id)
+                if not reply.get("ok"):
+                    raise ConnectionError(command_notice(reply))
+                Room(client, keyboard, console, True, seed,
+                     follow=True).run()
+                return
             while client.protocol is not None:
                 reply = _enter_lobby(client)
                 if reply.get("ok"):

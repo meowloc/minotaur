@@ -62,7 +62,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         Разобранные аргументы: ``seed`` (зерно генерации или None),
         ``saves`` (папка сохранений), ``level`` (файл уровня или None),
         ``server`` (адрес сервера ``host[:port]``), ``bot`` (ник бота или
-        None) и ``headless`` (бот без экрана).
+        None), ``headless`` (бот без экрана) и ``join`` (номер лобби для
+        бота или None).
     """
     parser = argparse.ArgumentParser(
         prog="main.py", description="Минотавр: консольная игра-лабиринт.")
@@ -83,6 +84,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "входит в лобби и ходит")
     parser.add_argument("--headless", action="store_true",
                         help="с --bot: не рисовать экран")
+    parser.add_argument("--join", type=int, default=None, metavar="НОМЕР",
+                        help="с --bot: войти только в лобби с этим номером")
     return parser.parse_args(argv)
 
 
@@ -483,7 +486,8 @@ def main(argv: list[str] | None = None,
         return 2
     if args.bot is not None:
         try:
-            bot_session(args.bot, args.server, args.seed, args.headless)
+            bot_session(args.bot, args.server, args.seed, args.headless,
+                        args.join)
         except (EOFError, OSError, RuntimeError) as error:
             console.print(str(error) or LOST)
             return 1
