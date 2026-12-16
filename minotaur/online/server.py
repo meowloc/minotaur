@@ -224,7 +224,11 @@ class GameServer:
         self._chat_message(lobby, None, message)
 
     def _request_map(self, lobby):
-        """Запросить у хозяина карту текущего этапа под блокировкой сервера."""
+        """Запросить у хозяина карту под блокировкой сервера.
+
+        Args:
+            lobby: Лобби с номером уровня, зерном и составом игроков.
+        """
         lobby["state"] = "generating"
         host = self.sessions[lobby["host_id"]]
         host.start_updates.append(("generate", {
@@ -349,7 +353,12 @@ class GameServer:
             self._send_game_state(lobby, self.sessions[player_id])
 
     def _send_game_state(self, lobby, session):
-        """Поставить текущее обновление лобби в очередь участника."""
+        """Поставить снимок партии в очередь участника.
+
+        Args:
+            lobby: Лобби с текущей партией и номером обновления.
+            session: Сеанс игрока, которому нужно отправить снимок.
+        """
         data = game_snapshot(lobby["game"], lobby["monsters"],
                              lobby["next_player_id"])
         data["lobby_id"] = lobby["lobby_id"]
