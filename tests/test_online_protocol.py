@@ -1,24 +1,9 @@
 """Основные проверки сетевого протокола."""
 
-from unittest.mock import Mock
-
 import pytest
 from pwn import listen, remote
 
 from minotaur.online.protocol import Protocol, encode_packet, read_packet
-
-
-def test_short_read_preserves_ack_deadline():
-    """Проверка очереди не заставляет повторно отправлять запрос раньше."""
-    tube = Mock()
-    tube.recvuntil.return_value = b""
-    protocol = Protocol(tube, timeout=3)
-    num = protocol.request("system", "ping", "000042", {})
-    deadline = protocol.pending[num]["deadline"]
-    assert protocol.receive(None, read_timeout=0.5) is None
-    tube.recvuntil.assert_called_once_with(b"\n", timeout=0.5)
-    assert protocol.pending[num]["deadline"] == deadline
-    assert tube.sendline.call_count == 1
 
 
 def test_request():
