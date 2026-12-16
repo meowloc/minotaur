@@ -273,7 +273,7 @@ def generate_level(level_num, rng=None, player=None, second_nick=None):
     # На маленькой карте рядом с двумя игроками может не остаться
     # подходящей клетки для монстра. Тогда строим новый лабиринт.
     last_level = None
-    for _ in range(10):
+    for _ in range(constants.GENERATION_ATTEMPTS):
         maze = init_map_gen(level_num)
         start, exit_pos = place_exit_and_player(maze, rng)
         making_labyrinth(maze, start, exit_pos, rng)
