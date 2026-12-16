@@ -10,6 +10,8 @@ from minotaur.online.game import choose_first_player, create_game
 from minotaur.online.game import game_snapshot, play_turn
 from minotaur.online.protocol import Protocol
 
+LOBBY_POLL_SECONDS = 0.5
+
 
 class Session:
     """Состояние одного клиентского соединения.
@@ -792,8 +794,12 @@ class GameServer:
                         "game", "update", session.player_id, data)
                     game_requests[num] = (data["lobby_id"], data["start_id"],
                                           data["update_id"])
-                response = protocol.receive(session.handle_request,
-                                            session.player_id or "unknown")
+                # Ход напарника попадает в очередь из другого потока.
+                # Проверяем её чаще, чем истекает срок ожидания ACK.
+                in_lobby = session.lobby_id is not None
+                response = protocol.receive(
+                    session.handle_request, session.player_id or "unknown",
+                    read_timeout=LOBBY_POLL_SECONDS if in_lobby else None)
                 if response is not None and response["num"] in start_requests:
                     request = start_requests.pop(response["num"])
                     lobby_id, start_id, cmd = request

@@ -7,6 +7,7 @@
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import nullcontext
 from typing import Any
 
 from rich import box
@@ -23,10 +24,11 @@ from minotaur.custom_types import Cell, Player
 from minotaur.game import GameState
 from minotaur.menus import read_key
 from minotaur.netplay import (
-    JOINABLE, LOST, MAX_MESSAGE_LENGTH, MOVES, PREPARING, WAITING_TURN,
-    command_notice, remember_seen, show_result, snapshot_to_game,
-    validate_seed,
+    JOINABLE, LOST, MAX_MESSAGE_LENGTH, MOVES, PREPARING, REFUSED,
+    WAITING_TURN, command_notice, parse_address, remember_seen, show_result,
+    snapshot_to_game, validate_seed,
 )
+from minotaur.online.bot import choose_move
 from minotaur.online.client import Client
 from minotaur.render import (
     TITLE, TURN_FORMS, find_ally, jump_warning, plural, render_map,
@@ -36,6 +38,8 @@ from minotaur.tui.keyboard import Keyboard
 POLL_SECONDS = 0.03
 PENDING_RETRIES = 40
 PENDING_DELAY = 0.05
+BOT_DELAY = 0.2
+RESULT_SECONDS = 4
 # Рамка карты одна на все уровни: по самому большому лабиринту.
 MAP_WIDTH = max(cols for _, cols in LEVEL_SIZES) + 4
 MAP_HEIGHT = max(rows for rows, _ in LEVEL_SIZES) + 2
@@ -293,10 +297,22 @@ def render_status(game: GameState, viewer: str, marks: set[Cell],
 class Room:
     """Комната лобби и партия в ней на одном живом экране."""
 
-    def __init__(self, client: Client, keyboard: Keyboard,
-                 console: Console) -> None:
-        """Готовит экран для клиента, уже вошедшего в лобби."""
+    def __init__(self, client: Client, keyboard: Keyboard | None,
+                 console: Console, autopilot: bool = False,
+                 seed: int | None = None) -> None:
+        """Готовит экран для клиента, уже вошедшего в лобби.
+
+        Args:
+            client: Клиент в лобби.
+            keyboard: Клавиатура сессии или None для бота без терминала.
+            console: Консоль rich.
+            autopilot: Играет бот: сам готов, стартует (хозяин) и ходит.
+            seed: Зерно карты, которое бот-хозяин ставит в лобби.
+        """
         self.client, self.keyboard, self.console = client, keyboard, console
+        self.autopilot, self.seed = autopilot, seed
+        self.bot_at = 0.0
+        self.acted: Any = None
         self.line = LineInput()
         self.sender = Sender()
         self.explored: set[Cell] = set()
@@ -307,6 +323,9 @@ class Room:
     def run(self) -> None:
         """Показывает комнату и партии, пока игрок не выйдет из лобби."""
         try:
+            if self.keyboard is None:
+                self._loop(None)
+                return
             while True:
                 with Live(console=self.console, screen=True,
                           auto_refresh=False) as live:
@@ -314,12 +333,12 @@ class Room:
                 if game is None:
                     return
                 self.keyboard.clear()
-                show_result(self.client, game, self.keyboard.read,
+                show_result(self.client, game, self._result_key,
                             self.console)
         finally:
             self.sender.close()
 
-    def _loop(self, live: Live):
+    def _loop(self, live: Live | None):
         """Рисует экран и разбирает клавиши до итога уровня или выхода.
 
         Raises:
@@ -334,11 +353,21 @@ class Room:
                 return None
             snapshot = client.game if lobby["state"] in (
                 "started", "paused") else None
+            # Сервер может успеть сменить карту до следующего кадра.
+            result = client.last_result
+            if result is not None and result is not self.shown:
+                self.shown = result
+                if live is None:
+                    time.sleep(RESULT_SECONDS)
+                    continue
+                return snapshot_to_game(result)[0]
             if snapshot is not None and snapshot["state"] != "Round":
-                if snapshot is not self.shown:
-                    self.shown = snapshot
-                    return snapshot_to_game(snapshot)[0]
                 snapshot = None
+            if self.autopilot:
+                self._autoplay(lobby, snapshot)
+            if live is None:
+                time.sleep(POLL_SECONDS)
+                continue
             view = (repr(lobby), id(snapshot), len(client.messages),
                     self.line.purpose, self.line.buffer, self.sender.notice,
                     self.confirm, self.console.size)
@@ -348,6 +377,49 @@ class Room:
             pressed = self.keyboard.poll(POLL_SECONDS)
             if pressed is not None:
                 self._key(pressed, lobby, snapshot)
+
+    def _result_key(self) -> str:
+        """Клавиша для экрана итога; у бота он сам закрывается."""
+        if not self.autopilot:
+            return self.keyboard.read()
+        return self.keyboard.poll(RESULT_SECONDS) or "enter"
+
+    def _autoplay(self, lobby: dict[str, Any],
+                  snapshot: dict[str, Any] | None) -> None:
+        """Делает за бота следующее действие, не чаще ``BOT_DELAY``."""
+        now = time.monotonic()
+        if self.sender.busy or now < self.bot_at:
+            return
+        self.bot_at = now + BOT_DELAY
+        client, send, me = self.client, self.sender.send, self.client.player_id
+        if snapshot is None:
+            if lobby["state"] != "waiting":
+                return
+            host = lobby["host_id"] == me
+            if not lobby["ready"].get(me):
+                if host and self.seed not in (None, lobby["seed"]):
+                    send(lambda: client.configure_lobby(seed=self.seed))
+                send(client.ready)
+            elif host and lobby["can_start"]:
+                send(client.start_game)
+            return
+        if lobby["state"] != "started" or snapshot["next_player_id"] != me:
+            return
+        if snapshot is self.acted and not self.sender.notice:
+            return
+        self.acted = snapshot
+        move = choose_move(snapshot, me)
+        if move is None:
+            send(client.skip, move=True)
+        else:
+            send(self._bot_move, move, move=True)
+
+    def _bot_move(self, move: str) -> dict[str, Any]:
+        """Пропускает ход, если сервер отклонил выбранное направление."""
+        reply = self.client.move(move)
+        if reply.get("error_code") == "InvalidMove":
+            return self.client.skip()
+        return reply
 
     def _frame(self, lobby: dict[str, Any],
                snapshot: dict[str, Any] | None) -> RenderableType:
@@ -447,3 +519,45 @@ def online_session(nick: str, address: str,
         netplay.online_session(
             nick, address, keyboard.read, console, client_factory,
             lambda client, _, console: Room(client, keyboard, console).run())
+
+
+def _enter_lobby(client: Client) -> dict[str, Any]:
+    """Ищет ожидающего напарника или создаёт своё лобби."""
+    for lobby in client.list_lobbies().get("lobbies", []):
+        if lobby["state"] == "waiting" and len(lobby["players"]) == 1:
+            return client.join_lobby(lobby["lobby_id"])
+    return client.create_lobby()
+
+
+def bot_session(nick: str, address: str, seed: int | None = None,
+                headless: bool = False) -> None:
+    """Играет ботом: входит в ждущее лобби или создаёт своё и играет.
+
+    Так играют два бота на показе (каждый в своём окне) или бот с
+    человеком. Работает до Ctrl+C.
+
+    Args:
+        nick: Ник бота.
+        address: Адрес сервера ``host`` или ``host:port``.
+        seed: Зерно карты, если бот станет хозяином лобби.
+        headless: Не рисовать экран.
+
+    Raises:
+        ConnectionError: Сервер недоступен или отклонил подключение.
+    """
+    console = Console(quiet=headless)
+    client = Client(Player(pos=Cell(0, 0), nick=nick))
+    with nullcontext() if headless else Keyboard() as keyboard:
+        reply = client.connect(*parse_address(address))
+        if not reply.get("ok"):
+            raise ConnectionError(str(reply.get("error", REFUSED)))
+        try:
+            while client.protocol is not None:
+                reply = _enter_lobby(client)
+                if reply.get("ok"):
+                    Room(client, keyboard, console, True, seed).run()
+                else:
+                    time.sleep(1)
+        finally:
+            if client.protocol is not None:
+                client.disconnect()
