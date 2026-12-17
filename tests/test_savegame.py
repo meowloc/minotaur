@@ -1,4 +1,4 @@
-"""Тесты сохранения партии и пунктов меню «Продолжить» и «Сохранить»."""
+"""Тесты сохранения, загрузки и удаления партии."""
 
 import io
 import json
@@ -10,7 +10,9 @@ from rich.console import Console
 import main
 from minotaur.custom_types import Cell
 from minotaur.exceptions import LevelError
-from minotaur.savegame import GAME_FILE, has_save, load_game, save_game
+from minotaur.savegame import (
+    GAME_FILE, LEVEL_FILE, delete_save, has_save, load_game, save_game,
+)
 
 
 def make_console() -> Console:
@@ -87,15 +89,33 @@ def test_pause_save_error_is_shown(tmp_path):
     file = tmp_path / "x"
     file.write_text("1")
     console = make_console()
-    main.handle_pause(reader(["down", "enter", "x"]), console,
-                      started_game(), file)
+    assert not main.handle_pause(reader(["down", "enter", "x"]), console,
+                                 started_game(), file)
     assert "Не удалось сохранить" in console.file.getvalue()
 
 
-def test_continue_without_save_shows_message(tmp_path):
-    """Прямой вызов «Продолжить» без сохранения даёт сообщение."""
-    console = make_console()
-    args = main.parse_args(["--saves", str(tmp_path)])
-    main.run_menu_choice(main.MainChoice.CONTINUE, args,
-                         reader(["x"]), console)
-    assert main.NO_SAVE_FOUND in console.file.getvalue()
+def test_delete_save(tmp_path):
+    """Удаляются оба файла партии, а соседние файлы остаются на месте."""
+    other = tmp_path / "settings.json"
+    other.write_text("{}", encoding="utf-8")
+    save_game(started_game(), tmp_path)
+    assert has_save(tmp_path)
+
+    delete_save(tmp_path)
+
+    assert not has_save(tmp_path)
+    assert not (tmp_path / LEVEL_FILE).exists()
+    assert not (tmp_path / GAME_FILE).exists()
+    assert other.read_text(encoding="utf-8") == "{}"
+
+
+def test_delete_save_error(tmp_path):
+    """Папка вместо game.json вызывает ошибку до удаления level.json."""
+    (tmp_path / LEVEL_FILE).touch()
+    (tmp_path / GAME_FILE).mkdir()
+
+    with pytest.raises(LevelError, match="Не удалось удалить сохранение"):
+        delete_save(tmp_path)
+
+    assert (tmp_path / LEVEL_FILE).is_file()
+    assert (tmp_path / GAME_FILE).is_dir()

@@ -1,3 +1,5 @@
+"""Тесты базового монстра, охотника и бродяги."""
+
 import random
 
 import pytest
@@ -33,6 +35,7 @@ mock_corridor = [
 
 
 def make_players(pos: Cell) -> dict[str, Player]:
+    """Создаёт словарь с одним игроком в клетке ``pos``."""
     return {"000001": Player(nick="Vladimir", pos=pos)}
 
 

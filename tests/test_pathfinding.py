@@ -1,3 +1,5 @@
+"""Тесты проверки входных данных, соседей и поиска пути."""
+
 import pytest
 
 from minotaur import pathfinding

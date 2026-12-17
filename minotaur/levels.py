@@ -7,8 +7,9 @@ import random
 
 from minotaur import constants
 from minotaur.custom_types import Cell, Level, Player
-from minotaur.exceptions import LevelError, PlaceError
+from minotaur.exceptions import LevelError, MovementError, PlaceError
 from minotaur.generator import add_loops, init_map_gen, making_labyrinth
+from minotaur.online.bot import choose_move
 from minotaur.pathfinding import get_bfs_distances, get_neighbors
 from minotaur.pathfinding import get_shortest_path
 
@@ -101,6 +102,8 @@ def place_objects(level: Level, level_num, rng=None):
         Тот же Level с расставленными объектами после проверки.
         Монстры стоят не ближе MONSTER_MIN_SPAWN_DISTANCE шагов от
         каждого игрока и вне кратчайших путей игроков к выходу.
+        Минимальные расстояния по проходам до ключа и выхода заданы
+        в MONSTER_KEY_DISTANCE и MONSTER_EXIT_DISTANCE.
         Ключ и бонусы доступны по проходам. Выход и монстры
         при поиске пути не считаются препятствиями.
         Все объекты занимают разные клетки.
@@ -135,17 +138,17 @@ def place_objects(level: Level, level_num, rng=None):
     for position in player_positions:
         exit_paths.update(get_shortest_path(level.maze, position, level.exit))
 
-    key_cells = []
+    exit_distances = get_bfs_distances(level.maze, level.exit)
     monster_cells = []
     free_cells = []
     for cell in distances:
         if cell in player_positions or cell == level.exit:
             continue
         free_cells.append(cell)
-        key_cells.append(cell)
         nearest_player = min(player_distance[cell]
                              for player_distance in player_distances)
         if (nearest_player >= constants.MONSTER_MIN_SPAWN_DISTANCE
+                and exit_distances[cell] >= constants.MONSTER_EXIT_DISTANCE
                 and cell not in exit_paths):
             monster_cells.append(cell)
 
@@ -155,15 +158,20 @@ def place_objects(level: Level, level_num, rng=None):
     if len(free_cells) < monster_count + bonus_count + 1:
         raise PlaceError("Недостаточно клеток для всех объектов.")
 
-    # Ключ не должен занять последнее нужное место для монстра.
-    if len(monster_cells) == monster_count:
-        key_cells = [cell for cell in key_cells if cell not in monster_cells]
-    if not key_cells:
+    # Если ключ слишком близко к монстрам, пробуем другую клетку.
+    key_cells = free_cells.copy()
+    rng.shuffle(key_cells)
+    for key in key_cells:
+        distances = get_bfs_distances(level.maze, key)
+        suitable = [cell for cell in monster_cells
+                    if distances[cell] >= constants.MONSTER_KEY_DISTANCE]
+        if len(suitable) >= monster_count:
+            level.key = key
+            free_cells.remove(key)
+            monster_cells = suitable
+            break
+    else:
         raise PlaceError("Нет доступной клетки для ключа.")
-    level.key = rng.choice(key_cells)
-    free_cells.remove(level.key)
-    if level.key in monster_cells:
-        monster_cells.remove(level.key)
 
     symbols = [constants.HUNTER] * hunters + [constants.WANDERER] * wanderers
     symbols += [constants.MINOTAUR] * minotaur
@@ -183,6 +191,46 @@ def place_objects(level: Level, level_num, rng=None):
     return level
 
 
+def bots_can_finish(level, seed):
+    """Проверить карту за одну пробную партию без изменения уровня.
+
+    Args:
+        level: Готовый уровень на одного или двух игроков.
+        seed: Начальное значение для выбора первого игрока и ходов монстров.
+
+    Returns:
+        True, если хотя бы один бот вышел с общим ключом за отведённые
+        раунды. False при поражении, невозможном ходе или зацикливании.
+    """
+    # game.py сам импортирует generate_level из этого модуля.
+    from minotaur.online.game import choose_first_player, create_game
+    from minotaur.online.game import game_snapshot, play_turn
+
+    names = {pid: player.nick for pid, player in level.players.items()}
+    game, monsters = create_game(validate_level(level), names, seed)
+    order = list(names)
+    if choose_first_player(game) != order[0]:
+        order.reverse()
+    keys = {"up": "w", "down": "s", "left": "a", "right": "d", None: " "}
+
+    # Боты могут бесконечно ждать друг друга в узком проходе.
+    for _ in range(len(level.maze) * len(level.maze[0])):
+        for pid in order:
+            if not game.level.players[pid].is_alive:
+                continue
+            snapshot = game_snapshot(game, monsters, pid)
+            direction = choose_move(snapshot, pid)
+            try:
+                play_turn(game, monsters, pid, keys[direction])
+            except MovementError:
+                return False
+            if game.escaped:
+                return True
+            if game.state == "Lose":
+                return False
+    return False
+
+
 def generate_level(level_num, rng=None, player=None, second_nick=None):
     """Создать карту и расставить все объекты уровня.
 
@@ -195,7 +243,8 @@ def generate_level(level_num, rng=None, player=None, second_nick=None):
             подключён к серверу. В одиночной игре игнорируется.
 
     Returns:
-        Проверенный Level с ключом, монстрами и бонусами.
+        Первая пройденная ботами карта. Если боты не справились,
+        возвращается последняя карта с корректной расстановкой.
 
     Raises:
         GenerationError: Неверный номер уровня или размер карты.
@@ -219,11 +268,12 @@ def generate_level(level_num, rng=None, player=None, second_nick=None):
         player_id = digest[:constants.PLAYER_ID_LENGTH]
         if player_id in players:
             raise PlaceError("Идентификаторы игроков совпадают.")
-        players[player_id] = copy.copy(participant)
+        players[player_id] = participant
 
     # На маленькой карте рядом с двумя игроками может не остаться
     # подходящей клетки для монстра. Тогда строим новый лабиринт.
-    for attempt in range(10):
+    last_level = None
+    for _ in range(constants.GENERATION_ATTEMPTS):
         maze = init_map_gen(level_num)
         start, exit_pos = place_exit_and_player(maze, rng)
         making_labyrinth(maze, start, exit_pos, rng)
@@ -231,14 +281,21 @@ def generate_level(level_num, rng=None, player=None, second_nick=None):
         positions = [start]
         if len(players) == 2:
             positions.append(rng.choice(get_neighbors(maze, start)))
-        for participant, position in zip(players.values(), positions):
+        level_players = {pid: copy.copy(p) for pid, p in players.items()}
+        for participant, position in zip(level_players.values(), positions):
             participant.pos = position
-        level = Level(maze=maze, exit=exit_pos, key=None, players=players)
+        level = Level(maze=maze, exit=exit_pos, key=None,
+                      players=level_players)
         try:
-            return place_objects(level, level_num, rng)
+            place_objects(level, level_num, rng)
         except PlaceError:
-            if attempt == 9:
-                raise
+            continue
+        last_level = level
+        if bots_can_finish(level, rng.getrandbits(32)):
+            return level
+    if last_level is None:
+        raise PlaceError("Не удалось расставить объекты уровня.")
+    return last_level
 
 
 def validate_level(source):

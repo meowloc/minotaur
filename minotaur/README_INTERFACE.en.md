@@ -136,7 +136,12 @@ The module only draws and reads keys: all server communication is done by
   `levels.save_level`) and `game.json` (level number, score, turn, explored
   cells).
 - `load_game(folder, rng)` reads them back; a damaged save raises `LevelError`.
-- `has_save(folder)` enables the "Continue" item.
+- `has_save(folder)` enables "Continue".
+- Starting a new single-player game calls `delete_save(folder)` once the
+  first level is ready. Cancelling nickname entry or failing to load the
+  level leaves the previous save intact.
+- Defeat automatically removes the save. Leaving via the pause menu keeps
+  the files.
 - Monster phases (for example the Minotaur's aim) are not saved: after loading
   they start over.
 - "Save" in the pause menu writes to the `--saves` folder, "Continue" reads

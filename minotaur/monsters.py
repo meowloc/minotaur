@@ -200,13 +200,10 @@ class Hunter(Monster):
             maze: Карта лабиринта.
             players: Игроки, находящиеся в лабиринте.
             turn: Номер текущего хода.
-            rng: Генератор случайных чисел, охотником не используется.
+            rng: Генератор случайных чисел для блуждания, когда игроков
+                не видно.
             key: Позиция ключа или ``None``, если ключ поднят.
             occupied: Клетки, занятые другими монстрами.
-
-        Raises:
-            LevelError: Если позиция охотника некорректна
-                (из ``get_shortest_path``).
         """
         target = self._get_nearest_player(maze, players, occupied)
         if target is None:
@@ -335,8 +332,8 @@ class Wanderer(Monster):
             occupied: Клетки, занятые другими монстрами.
 
         Raises:
-            LevelError: Если позиция бродяги или игрока некорректна,
-                или игрок недостижим (из ``get_shortest_path``).
+            LevelError: Если бродяга стоит в стене или на краю карты
+                (из ``get_neighbors``).
         """
         target = self._get_nearest_player(maze, players, occupied)
         path = target[1] if target is not None else None
