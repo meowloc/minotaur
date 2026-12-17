@@ -1,4 +1,4 @@
-# 🖥️ Interface: launch, menus, rendering and network play
+# <img src="../docs/icons/interface.svg" width="24" height="24" alt=""> Interface: launch, menus, rendering and network play
 
 🇷🇺 [Русская версия](README_INTERFACE.md)
 

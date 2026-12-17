@@ -1,4 +1,4 @@
-# 👾 Monsters and pathfinding
+# <img src="../docs/icons/monsters.svg" width="24" height="24" alt=""> Monsters and pathfinding
 
 🇷🇺 [Русская версия](README_MONSTERS.md)
 
