@@ -113,6 +113,23 @@ def test_invalid_movement(game_state):
         assert level.players[first].pos == Cell(1, 1)
 
 
+def test_dead_partner_does_not_block(game_state):
+    """Пойманный напарник не загораживает клетку, на которой он остался."""
+    first, second, level = game_state
+    level.players[second].is_alive = False
+    move_player((0, 1), first, level)
+    assert level.players[first].pos == Cell(1, 2)
+    assert level.players[first].steps == 1
+
+
+def test_alive_partner_still_blocks(game_state):
+    """Живой напарник по-прежнему загораживает клетку."""
+    first, second, level = game_state
+    with pytest.raises(MovementError):
+        move_player((0, 1), first, level)
+    assert level.players[first].pos == Cell(1, 1)
+
+
 def test_move_into_monster(game_state):
     """Столкновение с монстром убивает игрока."""
     player_id_1, player_id_2, level = game_state

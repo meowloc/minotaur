@@ -86,8 +86,9 @@ def fog(game: GameState, player_id: str) -> None:
 def move_player(direction: tuple, player_id: str, level: Level) -> None:
     """Перемещает игрока на одну клетку лабиринта.
 
-    Проверяет стены, монстров и других игроков.
-    При успешном ходе обновляет позицию и число шагов.
+    Проверяет стены, монстров и других живых игроков: пойманный
+    напарник клетку не занимает. При успешном ходе обновляет позицию
+    и число шагов.
 
     Args:
         direction: Смещение по строке и столбцу.
@@ -96,7 +97,7 @@ def move_player(direction: tuple, player_id: str, level: Level) -> None:
 
     Raises:
         MovementError: Если клетка занята стеной
-            или другим игроком.
+            или другим живым игроком.
     """
     curr_player = level.players[player_id]
     new_pos = Cell(direction[0] + curr_player.pos.row,
@@ -104,7 +105,7 @@ def move_player(direction: tuple, player_id: str, level: Level) -> None:
     other_players = {
         key: value
         for key, value in level.players.items()
-        if key != player_id
+        if key != player_id and value.is_alive
     }
     if level.maze[new_pos.row][new_pos.col] == constants.FILE_WALL:
         raise MovementError(
