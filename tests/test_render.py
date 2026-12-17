@@ -75,6 +75,17 @@ def test_exit_is_gray_until_key_is_taken():
         assert color == Style.parse(constants.PALETTE[name]).color
 
 
+def test_players_on_exit_are_not_drawn():
+    """На клетке выхода виден только выход, а не игрок или напарник."""
+    exit_cell = Cell(1, 8)
+    players = {ME: Player(pos=exit_cell),
+               ALLY_ID: Player(pos=exit_cell)}
+    game = make_game(lit=LIT + [exit_cell], players=players)
+    assert row(game)[8] == constants.EXIT
+    game.level.monsters = [(constants.HUNTER, exit_cell)]
+    assert row(game)[8] == constants.HUNTER
+
+
 def test_ally_compass_wall_symbols_and_plural():
     """Напарник, путь компаса, символы стен и склонение «ход»."""
     players = {ME: Player(pos=Cell(1, 1), compass_path=[Cell(1, 2)]),
