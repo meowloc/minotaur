@@ -20,3 +20,13 @@ minotaur.netplay
 ----------------
 
 .. automodule:: minotaur.netplay
+
+minotaur.tui.keyboard
+---------------------
+
+.. automodule:: minotaur.tui.keyboard
+
+minotaur.tui.online
+-------------------
+
+.. automodule:: minotaur.tui.online

@@ -25,3 +25,13 @@ minotaur.online.client
 ----------------------
 
 .. automodule:: minotaur.online.client
+
+minotaur.online.bot
+-------------------
+
+.. automodule:: minotaur.online.bot
+
+demo_bots
+---------
+
+.. automodule:: demo_bots
