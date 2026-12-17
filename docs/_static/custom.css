@@ -1,0 +1,29 @@
+.sidebar-brand {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar-brand .sidebar-logo-container {
+  margin: 0;
+}
+
+.sidebar-brand .sidebar-logo {
+  width: 32px;
+  margin: 0;
+}
+
+.sidebar-brand .sidebar-brand-text {
+  margin: 0;
+}
+
+@media (min-width: 1072px) {
+  .sidebar-drawer {
+    min-width: 320px;
+    width: calc(50% - 336px);
+  }
+
+  .sidebar-container {
+    width: 320px;
+  }
+}
