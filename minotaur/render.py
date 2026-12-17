@@ -193,7 +193,8 @@ def _lit_symbol(game: GameState, player_id: str, cell: Cell,
     """Определяет символ и цвет освещённой клетки.
 
     Приоритет: свой игрок, напарник, монстр, метка прыжка, ключ,
-    бонус, выход, путь компаса, проход.
+    бонус, выход, путь компаса, проход. На клетке выхода игроки не
+    рисуются: там виден только выход.
 
     Args:
         game: Состояние игры.
@@ -206,11 +207,13 @@ def _lit_symbol(game: GameState, player_id: str, cell: Cell,
     """
     level = game.level
     me = level.players[player_id]
-    if me.is_alive and me.pos == cell:
-        return constants.PLAYER, "player"
-    for other_id, other in level.players.items():
-        if other_id != player_id and other.is_alive and other.pos == cell:
-            return constants.ALLY, "ally"
+    if cell != level.exit:
+        if me.is_alive and me.pos == cell:
+            return constants.PLAYER, "player"
+        for other_id, other in level.players.items():
+            if (other_id != player_id and other.is_alive
+                    and other.pos == cell):
+                return constants.ALLY, "ally"
     for symbol, position in level.monsters:
         if position == cell:
             return symbol, MONSTER_COLORS[symbol]
