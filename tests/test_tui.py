@@ -56,3 +56,20 @@ def test_compose_keeps_size_and_fits_small_screens():
         assert (row.count("│") > 2 or "╭" in row) is beside
         assert len(lines) <= height and any("BAR" in line for line in lines)
         assert any("hint" in line for line in lines)
+
+
+def test_call_bot_starts_headless_bot_for_this_lobby(monkeypatch):
+    """B в лобби запускает бота с номером этого лобби."""
+    from minotaur.tui import online
+    started = []
+    monkeypatch.setattr(online.subprocess, "Popen",
+                        lambda command, **_: started.append(command))
+    room = online.Room.__new__(online.Room)
+    room.address, room.bots = "127.0.0.1:1234", []
+    room.sender = online.Sender()
+    room.call_bot({"lobby_id": 7, "players": {"a": "Сергей Юрьевич"}})
+    command, = started
+    assert command[command.index("--join") + 1] == "7"
+    assert command[command.index("--bot") + 1] == "Аркадий Аркадьевич"
+    assert "--headless" in command
+    room.sender.close()

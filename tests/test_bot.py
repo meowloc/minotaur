@@ -6,7 +6,11 @@ from unittest.mock import Mock, call
 import pytest
 
 import main
-from minotaur.online.bot import choose_move
+from minotaur.custom_types import Cell
+from minotaur.exceptions import LevelError, MovementError
+from minotaur.online.bot import (
+    choose_move, direction, monster_distance, monsters_at, retreat,
+)
 from minotaur.tui import online
 
 MAZE = ["#######",
@@ -28,6 +32,33 @@ def snapshot(me=(1, 1), key=(1, 5), monsters=(), marks=(), ally=(3, 5),
         },
         "escaped": [], "minotaur_marks": list(marks),
     }
+
+
+def test_monster_distance_without_level():
+    with pytest.raises(LevelError, match="Нет данных уровня"):
+        monster_distance({})
+
+
+def test_choose_move_empty_player_id():
+    with pytest.raises(ValueError, match="Не указан ID бота"):
+        choose_move(snapshot(), "")
+
+
+def test_monsters_at_without_monster_list():
+    state = snapshot()
+    del state["level"]["monsters"]
+    with pytest.raises(LevelError, match="Нет списка монстров"):
+        monsters_at(state)
+
+
+def test_retreat_empty_maze():
+    with pytest.raises(LevelError, match="Лабиринт пуст"):
+        retreat([], Cell(1, 1), set(), lambda cell: 2)
+
+
+def test_direction_diagonal_step():
+    with pytest.raises(MovementError, match="Недопустимый шаг"):
+        direction(Cell(1, 1), Cell(2, 2))
 
 
 def test_bot_walks_to_key_then_to_exit():
