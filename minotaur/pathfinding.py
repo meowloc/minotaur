@@ -2,7 +2,7 @@
 
 from collections import deque
 from collections.abc import Collection
-from minotaur.exceptions import LevelError
+from minotaur.exceptions import LevelError, UnreachableError
 from minotaur.custom_types import Maze, Cell
 
 import minotaur.constants as constants
@@ -140,8 +140,14 @@ def get_shortest_path(
             проверку ``validate_input``, ``goal`` недостижима из
             ``start`` в обход ``blocked`` или ``length`` меньше 1.
     """
+    if length is not None and length < 1:
+        raise LevelError("Length must be positive!")
+
     validate_input(maze, start)
     validate_input(maze, goal)
+
+    if start == goal:
+        return []
 
     paths = {start: [start]}
     queue = deque([start])
@@ -150,15 +156,9 @@ def get_shortest_path(
         for next_cell in get_neighbors(maze, curr_cell):
             if next_cell not in paths and next_cell not in blocked:
                 path = paths[curr_cell] + [next_cell]
+                if next_cell == goal:
+                    return path[1:][:length]
                 paths[next_cell] = path
                 queue.append(next_cell)
 
-    if goal not in paths:
-        raise LevelError(f"{goal} is unreachable from {start}!")
-
-    if length is not None and length < 1:
-        raise LevelError("Length must be positive!")
-
-    path = paths[goal][1:]
-
-    return path[:length]
+    raise UnreachableError(f"{goal} is unreachable from {start}!")

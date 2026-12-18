@@ -9,7 +9,7 @@ from minotaur.custom_types import Player, Level, Cell
 from minotaur.exceptions import MovementError, LevelError, GameStateError
 from minotaur.game import (
     GameState, apply_bonus, check_collision, fog, key_actions,
-    lose, move_player, step, win, change_level
+    lose, move_monsters, move_player, step, win, change_level
 )
 from minotaur.monsters import Hunter, Wanderer, Minotaur, Phase, _get_area
 from minotaur.pathfinding import get_bfs_distances
@@ -261,6 +261,32 @@ def test_lose(move_check):
     assert game.state == "Lose"
     assert game.score == 150
     assert level.players[player_id].score == 150
+
+
+def test_move_monsters_after_players(game_state):
+    """После ходов обоих игроков охотник ловит ближайшего."""
+    first, second, level = game_state
+    game = GameState(level, 0, random.Random(0))
+    game.players_old_pos = {first: level.players[first].pos,
+                            second: level.players[second].pos}
+    hunter = Hunter(position=Cell(2, 1))
+
+    move_monsters(game, [hunter])
+
+    assert level.monsters == [(constants.HUNTER, Cell(1, 1))]
+    assert not level.players[first].is_alive
+
+
+def test_move_monsters_before_second_player(game_state):
+    """Если второй игрок ещё не ходил, охотник остаётся на месте."""
+    first, _, level = game_state
+    game = GameState(level, 0, random.Random(0))
+    game.players_old_pos[first] = level.players[first].pos
+    hunter = Hunter(position=Cell(2, 1))
+
+    with pytest.raises(GameStateError, match="Не все живые игроки"):
+        move_monsters(game, [hunter])
+    assert hunter.position == Cell(2, 1)
 
 
 def test_step_wait(round_state):

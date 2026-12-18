@@ -5,7 +5,7 @@ import random
 
 from minotaur import constants
 from minotaur.custom_types import Cell, Level, Player
-from minotaur.game import GameState, check_collision, fog
+from minotaur.game import GameState, fog, move_monsters
 from minotaur.game import move_player, step, win
 from minotaur.monsters import Hunter, Wanderer, Minotaur
 from minotaur.pathfinding import get_neighbors
@@ -132,22 +132,7 @@ def play_turn(game, monsters, player_id, action):
                 game.turn += 1
             elif active[0] in game.players_old_pos:
                 # Напарник уже походил; выход завершает этот раунд.
-                pid = active[0]
-                other = level.players[pid]
-                frozen = level.freeze_turns > 0
-                for monster in monsters:
-                    old = monster.position
-                    monster.tick(level.maze, level.players, game.turn,
-                                 game.rng, frozen, level.key)
-                    if check_collision(game.players_old_pos[pid], old,
-                                       other.pos, monster.position):
-                        other.is_alive = False
-                    if (monster.symbol == constants.MINOTAUR
-                            and other.pos in monster.jump_area):
-                        other.is_alive = False
-                level.monsters = [(m.symbol, m.position) for m in monsters]
-                if frozen:
-                    level.freeze_turns -= 1
+                move_monsters(game, monsters)
                 game.players_old_pos.clear()
                 game.turn += 1
         else:

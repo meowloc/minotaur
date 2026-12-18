@@ -7,7 +7,7 @@ from enum import Enum, auto
 
 from minotaur import constants
 from minotaur import custom_types
-from minotaur.exceptions import LevelError
+from minotaur.exceptions import UnreachableError
 from minotaur.pathfinding import (
     get_bfs_distances, get_neighbors, get_shortest_path,
 )
@@ -92,8 +92,12 @@ class Monster:
         maze: custom_types.Maze,
         players: dict[str, custom_types.Player],
         occupied: frozenset[custom_types.Cell] = frozenset(),
-    ) -> tuple[custom_types.Player, list[custom_types.Cell] | None] | None:
+    ) -> tuple[custom_types.Player, list[custom_types.Cell]] | None:
         """Находит ближайшего живого игрока по кратчайшему пути.
+
+        Расстояния до всех игроков считаются одним обходом из позиции
+        монстра. При равном расстоянии выбирается игрок, который раньше
+        других встречается в ``players``.
 
         Args:
             maze: Карта лабиринта.
@@ -103,27 +107,25 @@ class Monster:
         Returns:
             Ближайший игрок и кратчайший путь до него или ``None``,
             если доступных игроков нет или к ним не пройти.
+
+        Raises:
+            LevelError: Если лабиринт или позиция монстра не прошли
+                проверку ``validate_input``.
         """
-        nearest, shortest_path = None, None
+        distances = get_bfs_distances(maze, self.position, blocked=occupied)
 
-        for player in players.values():
-            if not player.is_alive:
-                continue
-
-            try:
-                path = get_shortest_path(maze, self.position, player.pos,
-                                         blocked=occupied)
-            except LevelError:
-                continue
-
-            if shortest_path is None or len(path) < len(shortest_path):
-                nearest = player
-                shortest_path = path
-
-        if nearest is None:
+        reachable = [
+            player for player in players.values()
+            if player.is_alive and player.pos in distances
+        ]
+        if not reachable:
             return None
 
-        return nearest, shortest_path
+        nearest = min(reachable, key=lambda player: distances[player.pos])
+        path = get_shortest_path(maze, self.position, nearest.pos,
+                                 blocked=occupied)
+
+        return nearest, path
 
     def _step(
         self,
@@ -204,6 +206,10 @@ class Hunter(Monster):
                 не видно.
             key: Позиция ключа или ``None``, если ключ поднят.
             occupied: Клетки, занятые другими монстрами.
+
+        Raises:
+            LevelError: Если охотник стоит в стене или на краю карты
+                (из ``get_bfs_distances``).
         """
         target = self._get_nearest_player(maze, players, occupied)
         if target is None:
@@ -252,7 +258,7 @@ class Hunter(Monster):
         """
         try:
             player_path = get_shortest_path(maze, player_pos, key)
-        except LevelError:
+        except UnreachableError:
             return None
 
         hunter_distances = get_bfs_distances(maze, self.position,
@@ -333,7 +339,7 @@ class Wanderer(Monster):
 
         Raises:
             LevelError: Если бродяга стоит в стене или на краю карты
-                (из ``get_neighbors``).
+                (из ``get_bfs_distances``).
         """
         target = self._get_nearest_player(maze, players, occupied)
         path = target[1] if target is not None else None
@@ -346,7 +352,7 @@ class Wanderer(Monster):
                 next_cell = get_shortest_path(
                     maze, self.position, self.last_seen, 1,
                     blocked=occupied)[0]
-            except LevelError:
+            except UnreachableError:
                 self.last_seen = None
                 mode = Mode.WANDER
 
