@@ -4,7 +4,7 @@ import pytest
 
 from minotaur import pathfinding
 from minotaur.custom_types import Cell
-from minotaur.exceptions import LevelError
+from minotaur.exceptions import LevelError, UnreachableError
 
 mock_maze_2_rows_2_cols = [
     list("##"),
@@ -154,6 +154,6 @@ def test_get_shortest_path_errors(start, goal, length):
 
 def test_get_shortest_path_unreachable():
     """Недостижимая цель вызывает ошибку."""
-    with pytest.raises(LevelError, match="is unreachable from"):
+    with pytest.raises(UnreachableError, match="is unreachable from"):
         pathfinding.get_shortest_path(mock_maze_2_areas,
                                       Cell(1, 1), Cell(1, 3))
