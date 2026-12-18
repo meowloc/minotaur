@@ -2,7 +2,7 @@
 
 from collections import deque
 from collections.abc import Collection
-from minotaur.exceptions import LevelError
+from minotaur.exceptions import LevelError, UnreachableError
 from minotaur.custom_types import Maze, Cell
 
 import minotaur.constants as constants
@@ -161,4 +161,4 @@ def get_shortest_path(
                 paths[next_cell] = path
                 queue.append(next_cell)
 
-    raise LevelError(f"{goal} is unreachable from {start}!")
+    raise UnreachableError(f"{goal} is unreachable from {start}!")

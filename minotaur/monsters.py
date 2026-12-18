@@ -7,7 +7,7 @@ from enum import Enum, auto
 
 from minotaur import constants
 from minotaur import custom_types
-from minotaur.exceptions import LevelError
+from minotaur.exceptions import UnreachableError
 from minotaur.pathfinding import (
     get_bfs_distances, get_neighbors, get_shortest_path,
 )
@@ -206,6 +206,10 @@ class Hunter(Monster):
                 не видно.
             key: Позиция ключа или ``None``, если ключ поднят.
             occupied: Клетки, занятые другими монстрами.
+
+        Raises:
+            LevelError: Если охотник стоит в стене или на краю карты
+                (из ``get_bfs_distances``).
         """
         target = self._get_nearest_player(maze, players, occupied)
         if target is None:
@@ -254,7 +258,7 @@ class Hunter(Monster):
         """
         try:
             player_path = get_shortest_path(maze, player_pos, key)
-        except LevelError:
+        except UnreachableError:
             return None
 
         hunter_distances = get_bfs_distances(maze, self.position,
@@ -335,7 +339,7 @@ class Wanderer(Monster):
 
         Raises:
             LevelError: Если бродяга стоит в стене или на краю карты
-                (из ``get_neighbors``).
+                (из ``get_bfs_distances``).
         """
         target = self._get_nearest_player(maze, players, occupied)
         path = target[1] if target is not None else None
@@ -348,7 +352,7 @@ class Wanderer(Monster):
                 next_cell = get_shortest_path(
                     maze, self.position, self.last_seen, 1,
                     blocked=occupied)[0]
-            except LevelError:
+            except UnreachableError:
                 self.last_seen = None
                 mode = Mode.WANDER
 
