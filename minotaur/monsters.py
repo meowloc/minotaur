@@ -88,10 +88,10 @@ class Monster:
             self._step(maze, players, turn, rng, key, occupied)
 
     def _get_nearest_player(
-            self,
-            maze: custom_types.Maze,
-            players: dict[str, custom_types.Player],
-            occupied: frozenset[custom_types.Cell] = frozenset(),
+        self,
+        maze: custom_types.Maze,
+        players: dict[str, custom_types.Player],
+        occupied: frozenset[custom_types.Cell] = frozenset(),
     ) -> tuple[custom_types.Player, list[custom_types.Cell]] | None:
         """Находит ближайшего живого игрока по кратчайшему пути.
 
