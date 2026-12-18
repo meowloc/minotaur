@@ -254,6 +254,55 @@ def win(game: GameState) -> None:
     game.score = sum(player.score for player in game.level.players.values())
 
 
+def move_monsters(game: GameState, monsters: list[Monster]) -> None:
+    """Делает ход всех монстров уровня и отмечает пойманных игроков.
+
+    Монстры ходят по очереди. Каждый обходит клетки остальных, уже
+    с учётом их новых позиций. Игрок пойман, если оказался с монстром
+    в одной клетке, поменялся с ним клетками или попал в область
+    прыжка Минотавра. После хода обновляет ``level.monsters`` и
+    уменьшает счётчик заморозки.
+
+    Каждый живой игрок к этому моменту должен уже походить и быть
+    в ``game.players_old_pos``.
+
+    Args:
+        game: Текущее состояние игры.
+        monsters: Монстры текущего уровня.
+
+    Raises:
+        GameStateError: Если хотя бы один живой игрок ещё не сделал ход.
+    """
+    level = game.level
+    if any(player.is_alive and player_id not in game.players_old_pos
+           for player_id, player in level.players.items()):
+        raise GameStateError("Не все живые игроки сделали ход.")
+
+    is_freeze_active = level.freeze_turns > 0
+
+    for monster in monsters:
+        monster_old_pos = monster.position
+        occupied = frozenset(other.position for other in monsters
+                             if other is not monster)
+        monster.tick(level.maze, level.players, game.turn, game.rng,
+                     is_freeze_active, level.key, occupied)
+
+        for player_id, player in level.players.items():
+            if not player.is_alive:
+                continue
+            if (check_collision(game.players_old_pos[player_id],
+                                monster_old_pos, player.pos,
+                                monster.position)
+                    or (isinstance(monster, Minotaur)
+                        and player.pos in monster.jump_area)):
+                player.is_alive = False
+
+    level.monsters = [(monster.symbol, monster.position)
+                      for monster in monsters]
+    if is_freeze_active:
+        level.freeze_turns -= 1
+
+
 def step(game: GameState, player_id: str, action: str,
          monsters_in_level: list[Monster]) -> None:
     """Выполняет действие игрока и обновляет состояние раунда.
@@ -358,45 +407,13 @@ def step(game: GameState, player_id: str, action: str,
                     else curr_level.key,
                     constants.BONUS_COMPASS_RANGE
                 )
-            is_freeze_active = curr_level.freeze_turns > 0
             alive_ids = {
                 curr_id for curr_id, player in curr_level.players.items()
                 if player.is_alive
             }
             if not alive_ids <= game.players_old_pos.keys():
                 return
-            for monster in monsters_in_level:
-                monster_old_pos = monster.position
-                occupied = frozenset(other.position
-                                     for other in monsters_in_level
-                                     if other is not monster)
-                monster.tick(
-                    curr_level.maze,
-                    curr_level.players,
-                    game.turn,
-                    game.rng,
-                    is_freeze_active,
-                    curr_level.key,
-                    occupied
-                )
-                for curr_id, player in curr_level.players.items():
-                    if not player.is_alive:
-                        continue
-                    if (check_collision(
-                        game.players_old_pos[curr_id],
-                        monster_old_pos,
-                        player.pos,
-                        monster.position
-                    )
-                        or (isinstance(monster, Minotaur) and
-                            player.pos in monster.jump_area)):
-                        player.is_alive = False
-            curr_level.monsters = [
-                (monster.symbol, monster.position)
-                for monster in monsters_in_level
-            ]
-            if is_freeze_active:
-                curr_level.freeze_turns -= 1
+            move_monsters(game, monsters_in_level)
             if all(not player.is_alive
                    for player in curr_level.players.values()):
                 lose(game)
