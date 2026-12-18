@@ -88,12 +88,16 @@ class Monster:
             self._step(maze, players, turn, rng, key, occupied)
 
     def _get_nearest_player(
-        self,
-        maze: custom_types.Maze,
-        players: dict[str, custom_types.Player],
-        occupied: frozenset[custom_types.Cell] = frozenset(),
-    ) -> tuple[custom_types.Player, list[custom_types.Cell] | None] | None:
+            self,
+            maze: custom_types.Maze,
+            players: dict[str, custom_types.Player],
+            occupied: frozenset[custom_types.Cell] = frozenset(),
+    ) -> tuple[custom_types.Player, list[custom_types.Cell]] | None:
         """Находит ближайшего живого игрока по кратчайшему пути.
+
+        Расстояния до всех игроков считаются одним обходом из позиции
+        монстра. При равном расстоянии выбирается игрок, который раньше
+        других встречается в ``players``.
 
         Args:
             maze: Карта лабиринта.
@@ -103,27 +107,25 @@ class Monster:
         Returns:
             Ближайший игрок и кратчайший путь до него или ``None``,
             если доступных игроков нет или к ним не пройти.
+
+        Raises:
+            LevelError: Если лабиринт или позиция монстра не прошли
+                проверку ``validate_input``.
         """
-        nearest, shortest_path = None, None
+        distances = get_bfs_distances(maze, self.position, blocked=occupied)
 
-        for player in players.values():
-            if not player.is_alive:
-                continue
-
-            try:
-                path = get_shortest_path(maze, self.position, player.pos,
-                                         blocked=occupied)
-            except LevelError:
-                continue
-
-            if shortest_path is None or len(path) < len(shortest_path):
-                nearest = player
-                shortest_path = path
-
-        if nearest is None:
+        reachable = [
+            player for player in players.values()
+            if player.is_alive and player.pos in distances
+        ]
+        if not reachable:
             return None
 
-        return nearest, shortest_path
+        nearest = min(reachable, key=lambda player: distances[player.pos])
+        path = get_shortest_path(maze, self.position, nearest.pos,
+                                 blocked=occupied)
+
+        return nearest, path
 
     def _step(
         self,

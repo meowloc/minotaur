@@ -76,8 +76,12 @@ Returns the shortest path from `start` to `goal`:
 - `blocked` is avoided as in `get_bfs_distances`; `goal` itself must not be
   in `blocked`.
 
-Raises `LevelError` if `start` or `goal` fail `validate_input`, or if `goal`
-is unreachable from `start` around `blocked`.
+The search stops as soon as `goal` is reached, so the rest of the maze is
+not visited.
+
+Raises `LevelError` if `start` or `goal` fail `validate_input`, and
+`UnreachableError` (a subclass of `LevelError`) if `goal` is unreachable
+from `start` around `blocked`.
 
 ---
 
@@ -131,8 +135,10 @@ Chases a player, but only while it can see them.
 On each of its turns (once every `HUNTER_STEP_RATE` turns, every turn by
 default):
 
-1. Finds the nearest living player by the shortest path around `occupied`.
-   If no one is alive or reachable, it stays put.
+1. Finds the nearest living player by the shortest path around `occupied`:
+   the distances to all players are computed with a single BFS. On equal
+   distance, the player that comes first in `players` is chosen. If no one
+   is alive or reachable, it stays put.
 2. If the path is longer than the sight range, the hunter does not see the
    player and wanders: it takes a random step and does not go back unless
    it is a dead end. With two players the sight range is larger by
@@ -195,8 +201,9 @@ player and jumps into it. It acts every turn and repeats three phases:
 ### Errors
 
 Unreachable players are skipped when choosing a target: a wanderer with no
-target wanders, a hunter stays put. If a wanderer ends up on a wall or on the
-border, the random step raises `LevelError` from `get_neighbors`.
+target wanders, a hunter stays put. If a hunter or a wanderer stands on a
+wall or on the border, choosing a target raises `LevelError` from
+`get_bfs_distances` (the `validate_input` check).
 
 ---
 

@@ -11,6 +11,10 @@ class LevelError(MinotaurError, ValueError):
     """Ошибка при некорректном лабиринте, клетке или иных объектах уровня."""
 
 
+class UnreachableError(LevelError):
+    """Цель недостижима из стартовой клетки в обход заблокированных."""
+
+
 class GenerationError(MinotaurError, ValueError):
     """Ошибка входных данных при генерации лабиринта."""
 

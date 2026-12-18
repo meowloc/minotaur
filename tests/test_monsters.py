@@ -87,11 +87,11 @@ def test_hunter_intercepts_on_way_to_key(start, key, expected):
 
 
 def test_hunter_in_wall():
-    """Охотник в стене не находит путь к игроку и остаётся на месте."""
+    """Охотник в стене вызывает ошибку."""
     hunter = Hunter(Cell(1, 1))
-    hunter.tick(mock_maze_5_rows_5_cols, make_players(Cell(3, 1)),
-                0, random.Random(0), False)
-    assert hunter.position == Cell(1, 1)
+    with pytest.raises(LevelError):
+        hunter.tick(mock_maze_5_rows_5_cols, make_players(Cell(3, 1)),
+                    0, random.Random(0), False)
 
 
 @pytest.mark.parametrize("maze, start, previous, player, expected", [
